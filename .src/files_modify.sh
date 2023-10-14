@@ -30,7 +30,7 @@ _files_mod_handler_xml="" #TODO
 
 while read -r _files_modify_line; do
 	if [ ! -r "$_files_modify_line" ]; then
-		printf "%s\n\n" "Target file not found: $(_.style "$_files_modify_line" $_underline)"
+		printf "%s\n\n" "Target file not found: $(_.style "$_files_modify_line" fg_underline)"
 		continue
 	fi
 
@@ -40,7 +40,7 @@ while read -r _files_modify_line; do
 
 	while read -r _src_file_path; do
 		if [ ! -r "$_src_file_path" ]; then
-			printf "%s\n\n" "Source file not found. Can't get modifications from $(_.style "$_src_file_path" $_underline)"
+			printf "%s\n\n" "Source file not found. Can't get modifications from $(_.style "$_src_file_path" fg_underline)"
 			continue
 		fi
 	
@@ -48,7 +48,7 @@ while read -r _files_modify_line; do
 
 		if [ ! -r "$_target_file_path" ]; then
 			_.log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
-				"Target file not found. Can't modify $(_.style "$_target_file_path" $_underline)" \
+				"Target file not found. Can't modify $(_.style "$_target_file_path" fg_underline)" \
 				"Source File: '$_src_file_path'" \
 				"Target File: '$_target_file_path'" \
 				"Target Prop: '$_target_prop_path'" \
@@ -78,7 +78,7 @@ while read -r _files_modify_line; do
 			"Target prop:  $_target_prop_path" \
 		
 		if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
-			if _confirm "File $(_.style "$_target_file_name" $_underline) already exists. Back it up and overwrite it?" "n"; then
+			if _confirm "File $(_.style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
 				_backup_dir="$_program_path/backup"
 				_backup_file_path="$_backup_dir/$_target_file_name"
 				_backup_file_path_with_prop="$_backup_dir/$_target_file_name${_target_prop_path:+.}$_target_prop_path"
@@ -87,16 +87,16 @@ while read -r _files_modify_line; do
 				cp "$_target_file_path" "$_backup_file_path"
 				${!_files_mod_handler_name} read "$(cat "$_target_file_path")" "$_target_prop_path" > "$_backup_file_path_with_prop"
 			else
-				_.log printf "Aborting mod overwrite $(_.style "$_target_file_path" $_underline)\n\n"
+				_.log printf "Aborting mod overwrite $(_.style "$_target_file_path" fg_underline)\n\n"
 				continue
 			fi
 		fi
 
 		if ${!_files_mod_handler_name} write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" > "$_target_file_path"; then
-			_.log printf "Success modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
+			_.log printf "Success modifying: $_target_file_name$(_.style "@" fg_cyan fg_bold)$_target_prop_path\n\n"
 		else
 			cat "$_backup_file_path" > "$_target_file_path"
-			_.log printf "Failed modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
+			_.log printf "Failed modifying: $_target_file_name$(_.style "@" fg_cyan fg_bold)$_target_prop_path\n\n"
 		fi
 	done <<< "$_src_files_paths"
 done <<< "$_files_modify_output"

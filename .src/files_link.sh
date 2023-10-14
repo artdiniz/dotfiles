@@ -68,13 +68,13 @@ while read -r _program_path; do
             # shellcheck disable=SC2154
             printf "%s\n%s\n%s\n\n" \
                 "Source file not found. Can't link." \
-                "Source: $(_.style "$_src_file_path" "$_underline")" \
-                "To:     $(_.style "$_link_path" "$_underline")"
+                "Source: $(_.style "$_src_file_path" fg_underline)" \
+                "To:     $(_.style "$_link_path" fg_underline)"
             continue
         fi
 
         if [ -r "$_link_path" ] || [ -L "$_link_path" ]; then
-            if _confirm "File $(_.style "$_link_name" "$_underline") already exists. Back it up and overwrite it?" "n"; then
+            if _confirm "File $(_.style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
                 _backup_dir="$_program_path/backup"
                 _backup_file_path="$_backup_dir/$_link_name"
                 
@@ -82,11 +82,11 @@ while read -r _program_path; do
                 if mv "$_link_path" "$_backup_file_path"; then
                     :
                 else
-                    printf "Backup failed. Aborting link overwrite %s\n\n" "$(_.style "$_link_path" "$_underline")"
+                    printf "Backup failed. Aborting link overwrite %s\n\n" "$(_.style "$_link_path" fg_underline)"
                     continue
                 fi
             else
-                printf "Aborting link overwrite %s\n\n" "$(_.style "$_link_path" "$_underline")"
+                printf "Aborting link overwrite %s\n\n" "$(_.style "$_link_path" fg_underline)"
                 continue
             fi
         fi
@@ -96,10 +96,10 @@ while read -r _program_path; do
             "To:     $_link_path"
         
         if ln -s "$_src_file_path" "$_link_path"; then
-            printf "Success linking: %s\n\n" "$(_.style "$_link_name" "$_underline")"
+            printf "Success linking: %s\n\n" "$(_.style "$_link_name" fg_underline)"
         else
             cat "$_backup_file_path" > "$_link_path"
-            printf "Failed linking: %s\n\n" "$(_.style "$_link_name" "$_underline")"
+            printf "Failed linking: %s\n\n" "$(_.style "$_link_name" fg_underline)"
         fi
 
     done <<< "$(printf "%s\n" "$_files_link_output")"

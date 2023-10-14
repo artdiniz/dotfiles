@@ -176,7 +176,7 @@ function _.select {
 			)"
 
 			if [ "$_selected_option" = "$_option_value" ]; then
-				_option_label="$(_.style "$_option_raw_label" "$_inverted") $(_.style "selected" "$_text_magenta" "$_italic")"
+				_option_label="$(_.style "$_option_raw_label" fg_inverted) $(_.style "selected" fg_purple fg_italic)"
 			else
 				_option_label="$_option_raw_label"
 			fi
@@ -188,7 +188,7 @@ function _.select {
 	local _selection=""
 	local _stop=1
 
-	_select_alternative "$_select_prompt" _selection $_options_with_labels "CONTINUE" "$(_.style "CONTINUE" "$_bold" "$_italic")"
+	_select_alternative "$_select_prompt" _selection $_options_with_labels "CONTINUE" "$(_.style "CONTINUE" "$_bold" fg_italic)"
 	
 	if [ "$_selection" = "CONTINUE" ]; then
 		_stop=0

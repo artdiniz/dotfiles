@@ -1,43 +1,41 @@
 # Check the post by @jafrog to understand this better: http://jafrog.com/2013/11/23/colors-in-terminal.html
 
-ESC=$(printf '\033')
-
-_bold="1"
-_italic="3"
-_underline="4"
-_inverted="7"
-
-_text_black="30"
-_text_red="31"
-_text_green="32"
-_text_yellow="33"
-_text_blue="34"
-_text_magenta="35"
-_text_cyan="36"
-_text_white="37"
-_text_grey="38;5;242"
-
-_bg_black="40"
-_bg_red="41"
-_bg_green="42"
-_bg_yellow="43"
-_bg_blue="44"
-_bg_purple="45"
-_bg_cyan="46"
-_bg_white="47"
-
-_style_reset="${ESC}[0m"
-
 function _.style {
-    local _text="$1"
-    shift
+    #START style numbers by name
+    local _fg_bold="1"
+    local _fg_italic="3"
+    local _fg_underline="4"
+    local _fg_inverted="7"
 
-    local _style_numbers
-    _style_numbers="$(
-        printf "%d\n" "${@}" | while IFS= read -r _style_number; do
-            printf "%b" "$_style_number;"
-        done
-    )"
+    local _fg_black="30"
+    local _fg_red="31"
+    local _fg_green="32"
+    local _fg_yellow="33"
+    local _fg_blue="34"
+    local _fg_purple="35"
+    local _fg_cyan="36"
+    local _fg_white="37"
+    local _fg_grey="38;5;242"
+
+    local _bg_black="40"
+    local _bg_red="41"
+    local _bg_green="42"
+    local _bg_yellow="43"
+    local _bg_blue="44"
+    local _bg_purple="45"
+    local _bg_cyan="46"
+    local _bg_white="47"
+
+    local _style_reset="\e[0m"
+    #END style numbers by name
+    
+    local _text="$1"
+    local _styles=""
+    while read -r _style_name; do
+        local _style_number_var_name="_$_style_name"
+        local _style_number="${!_style_number_var_name}"
+		_styles="$_styles$_style_number;"
+    done <<<"$(printf "%s\n" "${@:2}")"
 
     _styles="${ESC}[${_style_numbers%%;}m"
 

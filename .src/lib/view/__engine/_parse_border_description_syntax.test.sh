@@ -20,5 +20,5 @@ while IFS= read -r _description; do
 	_command="_parse_border_description_syntax '$_description' _result_border"
 	eval "$_command"
 
-	printf \\n"$(_.style \$ $_text_red) $(_.style %s $_bold)"\\n\\n%s\\n\\n "$_command" "$_result_border"
+	printf \\n"$(_.style \$ fg_red) $(_.style %s fg_bold)"\\n\\n%s\\n\\n "$_command" "$_result_border"
 done <<<"$(printf '%s' "$_border_descriptions")"
