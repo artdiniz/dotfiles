@@ -1,22 +1,8 @@
-#!/usr/bin/env bash
-
-if [ ${_DOTFILES_STRICT_MODE:-"1"} == '1' ]; then
-	set -ueE -o pipefail
-fi
-
 if [ -z "${_trap_stack_position:-}" ]; then
 	_trap_stack_position=0
 fi
-export _trap_stack_position=$((_trap_stack_position + 1))
 
-function _.throw {
-	local _code=${1:-1}
-	local _message="${2:-""}"
-	if [ -n "$_message" ]; then
-		_throw_error_message="$(printf "\n$(_.style "[ERROR]" fg_red fg_bold) %s\n" "$_message")"
-	fi
-	return $_code
-}
+export _trap_stack_position=$((_trap_stack_position + 1))
 
 function _.trap_exit {
 	_exit_code=$1

@@ -1,13 +1,17 @@
-#!/usr/bin/env bash
-
 export _DOTFILES_HAS_ENV=1
 _DOTFILES_DIR="$(test ! -z "$_DOTFILES_DIR" && printf "%s" "$_DOTFILES_DIR" || CDPATH= cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)"
 _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 
 # echo "=== BASH ENV RUN BASH_SOURCE[${BASH_SOURCE[@]}] \$0[$0] \$@[$@]"
 
-# shellcheck source=lib/error_handling/_setup_error_handling.sh
-. "$_DOTFILES_DIR"/.src/lib/error_handling/_setup_error_handling.sh
+# shellcheck source=SCRIPTDIR/lib/view/error_handling/_.run_@.sh
+. "$_DOTFILES_DIR"/.src/lib/error_handling/_.run_@.sh
+
+# shellcheck source=SCRIPTDIR/lib/view/error_handling/_.trap_@.sh
+. "$_DOTFILES_DIR"/.src/lib/error_handling/_.trap_@.sh
+
+# shellcheck source=SCRIPTDIR/lib/view/error_handling/_.throw.sh
+. "$_DOTFILES_DIR"/.src/lib/error_handling/_.throw.sh
 
 # shellcheck source=lib/infra/_path_utils.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_path_utils.sh
