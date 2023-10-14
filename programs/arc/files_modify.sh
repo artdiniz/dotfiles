@@ -20,7 +20,7 @@ IFS=$'\n' _.select "Select the profiles you want to copy preferences from" "$_pr
 	_selected_profile_folder="$(printf "$_selected_profile_and_name" | awk -F' [|] ' '{print $1}')"
 	_selected_profile_name="$(printf "$_selected_profile_and_name" | awk -F' [|] ' '{print $2}')"
 	
-	_log echo "==== Selected profile: $_selected_profile_name"
+	_.log echo "==== Selected profile: $_selected_profile_name"
 
 	echo "$_settings_path/$_selected_profile_folder/Preferences"
 done

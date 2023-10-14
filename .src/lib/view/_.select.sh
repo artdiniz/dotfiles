@@ -46,9 +46,9 @@ _select_alternative() {
 		_.throw 127 "Error: No options provided for _select_alternative."
 	fi
 
-  	_log printf "%s\n" "==== "
-	_log printf "%s\n" "$_select_prompt"
-	_log printf "%s\n" "==== "
+  	_.log printf "%s\n" "==== "
+	_.log printf "%s\n" "$_select_prompt"
+	_.log printf "%s\n" "==== "
 
 	local _current_option_idx=0
 	local _temp_values_str="$_option_values_str"
@@ -59,7 +59,7 @@ _select_alternative() {
 	while [ "$#" -gt 0 ]; do
 	  _current_option_idx=$((_current_option_idx + 1))
 	  local _display_label="$1"
-	  _log printf "%s) %s\n" "$_current_option_idx" "$_display_label"
+	  _.log printf "%s) %s\n" "$_current_option_idx" "$_display_label"
 	  shift # Move to the next label
 	done
 
@@ -76,7 +76,7 @@ _select_alternative() {
 			_select_rendered_line_count="$_select_rendered_line_count_default"
 		fi
 
-		_log _clear_n_lines_above $(( _select_rendered_line_count ))
+		_.log _clear_n_lines_above $(( _select_rendered_line_count ))
 		_select_rendered_line_count=""
 		_next_call_add_line_count=${1:-0}
 	}
@@ -123,7 +123,7 @@ _select_alternative() {
 
 	if [ -n "$_select_error_message" ]; then
 		_select_clear $(( $(_count_render_lines "$_select_error_message") ))
-		_log printf "%s\n" "$_select_error_message"
+		_.log printf "%s\n" "$_select_error_message"
 		_select_error_message=""
 	else
 		_select_clear

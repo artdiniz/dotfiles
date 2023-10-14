@@ -18,8 +18,8 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=lib/infra/_string_utils.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_string_utils.sh
 
-# shellcheck source=lib/infra/_function_utils.sh
-. "$_DOTFILES_DIR"/.src/lib/infra/_function_utils.sh
+# shellcheck source=SCRIPTDIR/lib/infra/_.function_exists.sh
+. "$_DOTFILES_DIR"/.src/lib/infra/_.function_exists.sh
 
 # shellcheck source=lib/infra/_create_string_var.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_create_string_var.sh
@@ -30,8 +30,8 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=lib/view/_box.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_box.sh
 
-# shellcheck source=lib/view/_log.sh
-. "$_DOTFILES_DIR"/.src/lib/view/_log.sh
+# shellcheck source=SCRIPTDIR/lib/view/_.log.sh
+. "$_DOTFILES_DIR"/.src/lib/view/_.log.sh
 
 # shellcheck source=lib/view/_prompt_and_confirm.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_prompt_and_confirm.sh

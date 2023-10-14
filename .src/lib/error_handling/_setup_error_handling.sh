@@ -18,18 +18,18 @@ function _.throw {
 	return $_code
 }
 
-function _trap_exit {
+function _.trap_exit {
 	_exit_code=$1
 	_lineno=$2
 	_script=$3
 	_script_params=${@:4}
 
-	if _function_exists '_onexit'; then
-		_onexit $_exit_code $_lineno $_script $_script_params
+	if _.function_exists '_.onexit'; then
+		_.onexit $_exit_code $_lineno $_script $_script_params
 	fi
 }
 
-function _trap_err {
+function _.trap_err {
 	_exit_code=$1
 	_lineno=$2
 	_script=$3
@@ -43,15 +43,15 @@ function _trap_err {
 	_throw_error_message_default="$(printf "\n%s\n" "$(_.style "[UNCAUGHT ERROR]" $_text_red $_bold)")"
 	_throw_error_message=${_throw_error_message:-$_throw_error_message_default}
 
-	if _function_exists '_onerror'; then
+	if _.function_exists '_onerror'; then
 		_onerror "$_throw_error_message" $_exit_code $_lineno $_script $_script_params
 	else
-		_log printf "%s\n" "$_throw_error_message" "$_error_stack_message"
+		_.log printf "%s\n" "$_throw_error_message" "$_error_stack_message"
 		exit "$_exit_code"
 	fi
 }
 
-function _trap_interruption {
+function _.trap_interruption {
 	_exit_code=$1
 	_lineno=$2
 	_script=$3
@@ -62,13 +62,13 @@ function _trap_interruption {
 		echo "INTERRUPTED" 
 		echo "======"
 	fi
-	if _function_exists '_oninterrupt'; then
-		_oninterrupt $_exit_code $_lineno $_script $_script_params
+	if _.function_exists '_.oninterrupt'; then
+		_.oninterrupt $_exit_code $_lineno $_script $_script_params
 	fi
 
 	exit $_exit_code
 }
 
-trap '_trap_err $? $LINENO $0 $@' ERR
-trap '_trap_interruption $? $LINENO $0 $@' SIGINT SIGHUP
-trap '_trap_exit $? $LINENO $0 $@' EXIT
+trap '_.trap_err $? $LINENO $0 $@' ERR
+trap '_.trap_interruption $? $LINENO $0 $@' SIGINT SIGHUP
+trap '_.trap_exit $? $LINENO $0 $@' EXIT

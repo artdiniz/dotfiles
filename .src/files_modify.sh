@@ -47,7 +47,7 @@ while read -r _files_modify_line; do
 		_target_prop_path="$(basename "$_src_file_path" | sed 's/^'"$(basename "$_target_file_path")"'\.//g')"
 
 		if [ ! -r "$_target_file_path" ]; then
-			printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
+			_.log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
 				"Target file not found. Can't modify $(_.style "$_target_file_path" $_underline)" \
 				"Source File: '$_src_file_path'" \
 				"Target File: '$_target_file_path'" \
@@ -59,7 +59,7 @@ while read -r _files_modify_line; do
 
 		_files_mod_handler_name="_files_mod_handler_${_target_file_extension}"
 		if [ -z "${!_files_mod_handler_name:-}" ]; then
-			printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
+			_.log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
 				"Not a supported file extension for modification:" \
 				"Source File: '$_src_file_path'" \
 				"Target File: '$_target_file_path'" \
@@ -71,7 +71,7 @@ while read -r _files_modify_line; do
 		
 		_target_file_name="$(basename "$_target_file_path")"
 
-		_log printf "%s\n%s\n%s\n%s\n\n" \
+		_.log printf "%s\n%s\n%s\n%s\n\n" \
 			"Handler:      ${!_files_mod_handler_name}" \
 			"Copying:      $(_parse_to_path_with_tilde "$_src_file_path")" \
 			"Target file:  $(_parse_to_path_with_tilde "$_target_file_path")" \
@@ -87,16 +87,16 @@ while read -r _files_modify_line; do
 				cp "$_target_file_path" "$_backup_file_path"
 				${!_files_mod_handler_name} read "$(cat "$_target_file_path")" "$_target_prop_path" > "$_backup_file_path_with_prop"
 			else
-				printf "Aborting mod overwrite $(_.style "$_target_file_path" $_underline)\n\n"
+				_.log printf "Aborting mod overwrite $(_.style "$_target_file_path" $_underline)\n\n"
 				continue
 			fi
 		fi
 
 		if ${!_files_mod_handler_name} write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" > "$_target_file_path"; then
-			printf "Success modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
+			_.log printf "Success modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
 		else
 			cat "$_backup_file_path" > "$_target_file_path"
-			printf "Failed modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
+			_.log printf "Failed modifying: $_target_file_name$(_.style "@" "$_text_cyan" "$_bold")$_target_prop_path\n\n"
 		fi
 	done <<< "$_src_files_paths"
 done <<< "$_files_modify_output"
