@@ -33,7 +33,7 @@ _prefixed_scripts="$(
 	done
 )"
 
-_selected_scripts="$(_select "Select which scripts you want to run" "$_prefixed_scripts")"
+_selected_scripts="$(_.select "Select which scripts you want to run" "$_prefixed_scripts")"
 
 for file in $_selected_scripts; do
 	echo "Running $file"

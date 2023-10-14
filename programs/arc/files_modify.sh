@@ -15,7 +15,7 @@ _create_string_var _profiles_and_names <<-VAR
 	)
 VAR
 
-IFS=$'\n' _select "Select the profiles you want to copy preferences from" "$_profiles_and_names" | while read -r; do
+IFS=$'\n' _.select "Select the profiles you want to copy preferences from" "$_profiles_and_names" | while read -r; do
 	_selected_profile_and_name="$REPLY"
 	_selected_profile_folder="$(printf "$_selected_profile_and_name" | awk -F' [|] ' '{print $1}')"
 	_selected_profile_name="$(printf "$_selected_profile_and_name" | awk -F' [|] ' '{print $2}')"

@@ -37,7 +37,7 @@ if [ -z "$_program_paths" ]; then
     # update _select to have labels
     # to mark as selected, change _select function to highlight selected and toggle selection when item selected.
 
-    _program_paths="$(_select "Select the programs you want to link files from" --with-labels "$_dirs_with_files_link_select_options")"
+    _program_paths="$(_.select "Select the programs you want to link files from" --with-labels "$_dirs_with_files_link_select_options")"
 
     echo "$_program_paths"
     exit

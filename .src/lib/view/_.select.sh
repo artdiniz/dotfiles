@@ -130,7 +130,7 @@ _select_alternative() {
 	fi
 }
 
-function _select {
+function _.select {
 	IFS_OLD="$IFS"
 	IFS=$'\n'
 	
@@ -240,9 +240,9 @@ function _select {
 	fi
 
 	if [ "$_use_labels" -eq 1 ]; then
-		_select "$_select_prompt" --with-labels "$_options" "$_selected_options"
+		_.select "$_select_prompt" --with-labels "$_options" "$_selected_options"
 	else
-		_select "$_select_prompt" "$_options" "$_selected_options"
+		_.select "$_select_prompt" "$_options" "$_selected_options"
 	fi
 	
 	IFS="$IFS_OLD"
