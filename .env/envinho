@@ -1,0 +1,12 @@
+#!/usr/bin/env zsh
+
+
+_env_prompt_string="borba"
+
+expect <(
+cat <<-EXPECT
+    spawn $SHELL
+    send "PS1+=\"($_env_prompt_string) \"\r"
+    interact
+EXPECT
+)

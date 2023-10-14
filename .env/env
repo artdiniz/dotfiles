@@ -1,0 +1,78 @@
+#!/usr/bin/env sh
+
+# run with current SHELL as shebang: https://unix.stackexchange.com/questions/242905/shebang-line-for-run-with-shell
+# start any shell (the one currently running) and then run commands: https://unix.stackexchange.com/questions/255305/start-a-subshell-then-run-commands
+
+_env_name_param="$(echo "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+
+_env_dir="$(cd $(dirname "$0") && pwd)"
+_env_dirname="$(basename "$_env_dir")"
+
+[ -z "$_env_name_param" ] && _env_name="$_env_dirname" || _env_name="$_env_name_param"
+
+_env_script_name="$_env_name-env"
+_temp_env_dir="/tmp"
+_temp_env_file="_temp_env"
+
+write_env_script(){
+	{ cat; cat <&3; }>"$_temp_env_dir/$_temp_env_file"
+} <<SHEBANG_AND_ENV 3<<\ENV_SCRIPT
+#!${SHELL}
+
+_env_dir="$_env_dir"
+_env_script_name="$_env_script_name"
+SHEBANG_AND_ENV
+
+_node_modules_bin="$_env_dir/node_modules/.bin"
+_new_path="$PATH:$_scripts_dir:$_node_modules_bin"
+
+_npm_run_scripts_aliases="$(
+	_line_count=-1
+	_command_name=""
+	while read -r _line; do
+		if test -z "$_line"; then
+			continue
+		fi
+
+		if  test "${_line%':'}" != "$_line"; then
+			continue
+		fi
+
+		_line_count=$(( $_line_count + 1 ))
+		_command_name_index=$(( $_line_count - ($_line_count / 2) ))
+
+		if test $(( $_line_count % 2 )) -eq 0; then
+			_command_name="$_line"
+		else
+			_command="$(printf "$_line" | sed -e "s/'/\\\\\"/g")"
+			printf "alias %s='%s'\n" "$_command_name" "$_command"
+		fi
+
+	done <<-NPMRUN
+		$(npm run)
+	NPMRUN
+)"
+
+expect <(
+cat <<-EXPECT
+	spawn $SHELL
+	send "export PATH=\"$_new_path\"\r"
+	send "PS1+=\"($_env_script_name) \"\r"
+	send "function run { \r npm run \"\$@\" \r}\r"
+	send "function r { \r npm run \"\$@\" \r}\r"
+	send "$(printf "$_npm_run_scripts_aliases")\r"
+	send "history -c 2&>/dev/null \r"
+	send "function _env_init { #erases history \r local HISTSIZE=0; clear \r } \r"
+	send "_env_init \r"
+	interact
+EXPECT
+)
+
+ENV_SCRIPT
+
+write_env_script
+
+chmod +x "$_temp_env_dir/$_temp_env_file"
+exec "$_temp_env_dir/$_temp_env_file"
+
+rm "$_temp_env_dir/$_temp_env_file"
