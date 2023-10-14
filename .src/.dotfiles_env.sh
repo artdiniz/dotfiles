@@ -45,11 +45,11 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=SCRIPTDIR/lib/view/_.select.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_.select.sh
 
-# shellcheck source=lib/view/_unstyle.sh
-. "$_DOTFILES_DIR"/.src/lib/view/_unstyle.sh
+# shellcheck source=SCRIPTDIR/lib/view/_.unstyle.sh
+. "$_DOTFILES_DIR"/.src/lib/view/_.unstyle.sh
 
-# shellcheck source=lib/view/_style.sh
-. "$_DOTFILES_DIR"/.src/lib/view/_style.sh
+# shellcheck source=SCRIPTDIR/lib/view/_.style.sh
+. "$_DOTFILES_DIR"/.src/lib/view/_.style.sh
 
 # shellcheck source=lib/os_detection/is_get_os.sh
 . "$_DOTFILES_DIR"/.src/lib/os_detection/is_get_os.sh

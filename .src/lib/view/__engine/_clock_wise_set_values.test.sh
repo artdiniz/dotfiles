@@ -22,5 +22,5 @@ while IFS= read -r _clockwise_values; do
 	_command="_clock_wise_set_values '$_clockwise_values' a b c d"
 	eval "$_command"
 
-	printf \\n"$(_style \$ $_text_red) $(_style %s $_bold)"'\n\ntop: "%s" right: "%s" bottom: "%s" left: "%s"\n\n\n' "$_command" "$a" "$b" "$c" "$d"
+	printf \\n"$(_.style \$ $_text_red) $(_.style %s $_bold)"'\n\ntop: "%s" right: "%s" bottom: "%s" left: "%s"\n\n\n' "$_command" "$a" "$b" "$c" "$d"
 done <<<"$(printf '%s' "$_clockwise_test_values")"

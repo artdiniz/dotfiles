@@ -28,7 +28,7 @@ _bg_white="47"
 
 _style_reset="${ESC}[0m"
 
-function _style {
+function _.style {
     local _text="$1"
     shift
 

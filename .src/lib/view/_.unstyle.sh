@@ -1,5 +1,5 @@
 
-_unstyle() {
+_.unstyle() {
   # Define the ASCII Escape character (0x1B hex, \033 octal)
   ESC=$(printf '\033')
 

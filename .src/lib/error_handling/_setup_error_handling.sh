@@ -13,7 +13,7 @@ function _.throw {
 	local _code=${1:-1}
 	local _message="${2:-""}"
 	if [ -n "$_message" ]; then
-		_throw_error_message="$(printf "\n$(_style "[ERROR]" $_text_red $_bold) %s\n" "$_message")"
+		_throw_error_message="$(printf "\n$(_.style "[ERROR]" $_text_red $_bold) %s\n" "$_message")"
 	fi
 	return $_code
 }
@@ -40,7 +40,7 @@ function _trap_err {
 		_error_stack_message+="error stack |@| exit code $_exit_code"$'\n'
 	fi
 
-	_throw_error_message_default="$(printf "\n%s\n" "$(_style "[UNCAUGHT ERROR]" $_text_red $_bold)")"
+	_throw_error_message_default="$(printf "\n%s\n" "$(_.style "[UNCAUGHT ERROR]" $_text_red $_bold)")"
 	_throw_error_message=${_throw_error_message:-$_throw_error_message_default}
 
 	if _function_exists '_onerror'; then
