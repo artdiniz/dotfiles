@@ -9,7 +9,7 @@ if [ -z "${_trap_stack_position:-}" ]; then
 fi
 export _trap_stack_position=$((_trap_stack_position + 1))
 
-function _throw {
+function _.throw {
 	local _code=${1:-1}
 	local _message="${2:-""}"
 	if [ -n "$_message" ]; then

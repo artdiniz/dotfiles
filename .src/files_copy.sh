@@ -11,7 +11,7 @@ elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
 elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
 	_program_path="$_DOTFILES_DIR/shell/$_program_path"
 else
-	_throw 1 "Unknown program $_program_path"
+	_.throw 1 "Unknown program $_program_path"
 fi
 
 _files_copy_output="$(

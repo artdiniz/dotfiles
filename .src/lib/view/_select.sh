@@ -43,7 +43,7 @@ _select_alternative() {
 	done
 
 	if [ "$_num_options" -eq 0 ]; then
-		_throw 127 "Error: No options provided for _select_alternative."
+		_.throw 127 "Error: No options provided for _select_alternative."
 	fi
 
   	_log printf "%s\n" "==== "
@@ -91,13 +91,13 @@ _select_alternative() {
 		# shellcheck disable=SC2317
 		if [ "$_select_error_code" -ne 127 ]; then
 			unset -f _onerror
-			_throw "$_select_error_code"
+			_.throw "$_select_error_code"
 		fi
 	}
 
 	# Validate input
 	if ! printf "%d" "$_input" &>/dev/null; then
-	  _throw 127 "Invalid input. Please enter a number."
+	  _.throw 127 "Invalid input. Please enter a number."
 	fi
 
 	if [ "$_input" -ge 1 ] && [ "$_input" -le "$_num_options" ]; then
@@ -118,7 +118,7 @@ _select_alternative() {
 
 	  eval "$_result_var=\"$_selected_value\""
 	else
-	  _throw 127 "Invalid selection. Please enter a number between 1 and $_num_options."
+	  _.throw 127 "Invalid selection. Please enter a number between 1 and $_num_options."
 	fi
 
 	if [ -n "$_select_error_message" ]; then
