@@ -45,6 +45,9 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=lib/view/_select.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_select.sh
 
+# shellcheck source=lib/view/_unstyle.sh
+. "$_DOTFILES_DIR"/.src/lib/view/_unstyle.sh
+
 # shellcheck source=lib/view/_style.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_style.sh
 
