@@ -2,14 +2,16 @@
 #  Source all .shell_env and .shell_env_private files                         #
 ###############################################################################
 
-# ###############################################################################
-# #  Run once                                                                   #
-# ###############################################################################
-# if [ ! -z "${DOTFILES_ENVS_SHELL_ENV:-}" ]; then
-#     return
-# fi
-# export DOTFILES_ENVS_SHELL_ENV="$(uuidgen)"
-# ###############################################################################
+###############################################################################
+#  Run once per shell session - using function existence as detection        #
+###############################################################################
+if command -v _dotfiles_programs_shell_env_loaded >/dev/null 2>&1; then
+    return
+fi
+_dotfiles_programs_shell_env_loaded() {
+    return 0
+}
+###############################################################################
 
 _shell_specific_file_extension="$_dotfiles_shell_name"
 
@@ -41,7 +43,7 @@ _env_files_paths="$(
 		SINGLE_PROGRAM_FOLDERS
 
 	done <<-PROGRAMS_FOLDERS
-		$(ls -la1 $DOTFILES_HOME/src | grep '^envs')
+		$(ls -la1 $DOTFILES_HOME/src | grep '^programs')
 	PROGRAMS_FOLDERS
 )"
 
@@ -68,6 +70,6 @@ ENV_FILES
 #  Shell program specific stuff                                               #
 ###############################################################################
 
-if [ -r ".shell_env_environments_setup.${_shell_specific_file_extension}" ]; then
-		. ".shell_env_environments_setup.${_shell_specific_file_extension}"
+if [ -r ".shell_env_programs_setup.${_shell_specific_file_extension}" ]; then
+		. ".shell_env_programs_setup.${_shell_specific_file_extension}"
 fi

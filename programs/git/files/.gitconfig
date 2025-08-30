@@ -1,5 +1,6 @@
 # This is Git's per-user configuration file.
 [alias]
+    l = log
     ci = commit
     s = status
     st = status -sb
@@ -9,6 +10,7 @@
     rest = reset
     vomit = commit
     vommit = commit
+    sync = "!git co main && git pull && git co - && git rebase main"
 [diff]
     guitool = vscode
 [difftool "vscode"]

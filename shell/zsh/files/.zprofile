@@ -4,7 +4,7 @@
 #  Instead use one of those "shell_env_*" files                               #
 #      .shell_env_global_setup                                                #
 #      .shell_env_login_setup                                                 #
-#      .terminal_env_programs_setup                                              #
+#      .programs_terminal_env_setup                                              #
 ###############################################################################
 
 _dotfiles_path="$HOME/.dotfiles/src"

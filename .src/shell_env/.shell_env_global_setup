@@ -7,12 +7,14 @@
 export DOTFILES_HOME="$HOME/.dotfiles/"
 
 ###############################################################################
-#  Run once                                                                   #
+#  Run once per shell session - using function existence as detection        #
 ###############################################################################
-if [ ! -z "${DOTFILES_GLOBAL_ENV:-}" ]; then
+if command -v _dotfiles_global_env_loaded >/dev/null 2>&1; then
     return
 fi
-export DOTFILES_GLOBAL_ENV="$(uuidgen)"
+_dotfiles_global_env_loaded() {
+    return 0
+}
 
 ###############################################################################
 #  Reset session.log                                                          #

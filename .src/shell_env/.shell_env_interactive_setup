@@ -1,0 +1,35 @@
+###############################################################################
+#                                                                             #
+#             INTERACTIVE SHELL SETTINGS, APPEARENCE AND USAGE SETUP          #
+#                                                                             #
+###############################################################################
+###############################################################################
+#                                                                             #
+#   This file will run for interactive shell sessions:                        #
+#       Every time you open a new terminal or shell session                   #
+#                                                                             #
+###############################################################################
+
+###############################################################################
+#  Run once per shell session - using function existence as detection        #
+###############################################################################
+if command -v _dotfiles_interactive_env_loaded >/dev/null 2>&1; then
+    return
+fi
+_dotfiles_interactive_env_loaded() {
+    return 0
+}
+
+###############################################################################
+#  Dotfiles terminal programs specific environment                            #
+###############################################################################
+. "$DOTFILES_HOME/src/.src/shell_env/.programs_terminal_env_setup"
+
+###############################################################################
+#  Shell program specific stuff                                               #
+###############################################################################
+
+_shell_specific_file_extension="$_dotfiles_shell_name"
+if [ -r ".shell_env_interactive_setup.${_shell_specific_file_extension}" ]; then
+    . ".shell_env_interactive_setup.${_shell_specific_file_extension}"
+fi

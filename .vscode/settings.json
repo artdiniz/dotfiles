@@ -18,8 +18,8 @@
         "*.dotfilesrc": "shellscript",
         "*.shell_env_global_setup": "shellscript",
         "*.shell_env_login_setup": "shellscript",
-        "*.terminal_env_programs_setup": "shellscript",
-        "*.shell_env_programs_setup": "shellscript",
+        "*.programs_terminal_env_setup": "shellscript",
+        "*.programs_shell_env_setup": "shellscript",
         "*.js.sh": "javascript"
     },
     "terminal.integrated.shellIntegration.enabled": false,

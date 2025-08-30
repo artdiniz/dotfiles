@@ -12,21 +12,23 @@
 ###############################################################################
 
 ###############################################################################
-#  Run once                                                                   #
+#  Run once per shell session - using function existence as detection        #
 ###############################################################################
-if [ ! -z "${DOTFILES_LOGIN_ENV:-}" ]; then
+if command -v _dotfiles_login_env_loaded >/dev/null 2>&1; then
     return
 fi
-export DOTFILES_LOGIN_ENV="$(uuidgen)"
+_dotfiles_login_env_loaded() {
+    return 0
+}
 
 ###############################################################################
 #  Dotfiles installed programs specific environment                           #
 ###############################################################################
-. "$DOTFILES_HOME/src/.src/shell_env/.shell_env_programs_setup"
+. "$DOTFILES_HOME/src/.src/shell_env/.programs_shell_env_setup"
 ###############################################################################
-#  Dotfiles user environments specific environment                           #
+#  Dotfiles custom environments specific environment                          #
 ###############################################################################
-. "$DOTFILES_HOME/src/.src/shell_env/.shell_env_environments_setup"
+. "$DOTFILES_HOME/src/.src/shell_env/.envs_shell_env_setup"
 
 ###############################################################################
 #  Shell program specific stuff                                               #

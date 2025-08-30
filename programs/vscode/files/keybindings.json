@@ -90,5 +90,14 @@
         "command": "type",
         "args": { "text": "\t" },
         "when": "editorTextFocus"
+    },
+    {
+        "key": "shift+alt+cmd+-",
+        "command": "workbench.files.action.collapseExplorerFolders"
+    },
+    {
+        "key": "cmd+shift+g",
+        "command": "workbench.view.scm",
+        "when": "workbench.scm.active"
     }
 ]

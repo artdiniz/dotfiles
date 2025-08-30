@@ -8,15 +8,16 @@
 #  Source all .terminal_env and .terminal_env_private files                   #
 ###############################################################################
 
-
-# ###############################################################################
-# #  Run once                                                                   #
-# ###############################################################################
-# if [ ! -z "${DOTFILES_PROGRAMS_TERMINAL_ENV:-}" ]; then
-#     return
-# fi
-# export DOTFILES_PROGRAMS_TERMINAL_ENV="$(uuidgen)"
-# ###############################################################################
+###############################################################################
+#  Run once per shell session - using function existence as detection        #
+###############################################################################
+if command -v _dotfiles_programs_terminal_env_loaded >/dev/null 2>&1; then
+    return
+fi
+_dotfiles_programs_terminal_env_loaded() {
+    return 0
+}
+###############################################################################
 
 _shell_specific_file_extension="$_dotfiles_shell_name"
 
@@ -76,6 +77,6 @@ TERMINAL_CONFIG_FILES
 #  Shell program specific stuff                                               #
 ###############################################################################
 
-if [ -r ".terminal_env_programs_setup.${_shell_specific_file_extension}" ]; then
-		. ".terminal_env_programs_setup.${_shell_specific_file_extension}"
+if [ -r ".programs_terminal_env_setup.${_shell_specific_file_extension}" ]; then
+		. ".programs_terminal_env_setup.${_shell_specific_file_extension}"
 fi
