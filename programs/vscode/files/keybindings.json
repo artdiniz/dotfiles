@@ -99,5 +99,18 @@
         "key": "cmd+shift+g",
         "command": "workbench.view.scm",
         "when": "workbench.scm.active"
+    },
+    {
+        "key": "alt+w right",
+        "command": "workbench.action.closeEditorsToTheRight"
+    },
+    {
+        "key": "alt+w left",
+        "command": "workbench.action.closeEditorsToTheLeft"
+    },
+    {
+        "key": "alt+cmd+s",
+        "command": "workbench.action.toggleUnifiedSidebarFromKeyboard",
+        "when": "cursor.agentIdeUnification.enabled == true && !isAuxiliaryWindowFocusedContext"
     }
 ]

@@ -11,6 +11,7 @@
     vomit = commit
     vommit = commit
     sync = "!git co main && git pull && git co - && git rebase main"
+    sw="!printf $1 | read -r _branch; git fetch origin $_branch; git switch $_branch"
 [diff]
     guitool = vscode
 [difftool "vscode"]
