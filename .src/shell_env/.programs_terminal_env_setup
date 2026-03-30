@@ -57,11 +57,11 @@ _env_files_paths="$(
 while read -r; do
 	_file_path="$REPLY"
 	if printf "$_file_path" | grep $_common_env_files_grep_regex > /dev/null; then
-			# echo "=== Sourcing $_file_path"
+			printf "[sourced|program] %s\n" "$_file_path" >> "$DOTFILES_HOME/session.log"
 			. "$_file_path"
 	else
 			if [ "${_file_path%$_shell_specific_file_extension}" != "$_file_path" ]; then
-				# echo "=== Sourcing for shell $_shell_specific_file_extension: $_file_path"
+				printf "[sourced|program] %s (%s)\n" "$_file_path" "$_shell_specific_file_extension" >> "$DOTFILES_HOME/session.log"
 				. "$_file_path"
 				continue
 			fi

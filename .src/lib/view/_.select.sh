@@ -188,7 +188,7 @@ function _.select {
 	local _selection=""
 	local _stop=1
 
-	_select_alternative "$_select_prompt" _selection $_options_with_labels "CONTINUE" "$(_.style "CONTINUE" "$_bold" fg_italic)"
+	_select_alternative "$_select_prompt" _selection $_options_with_labels "CONTINUE" "$(_.style "CONTINUE" fg_bold fg_italic)"
 	
 	if [ "$_selection" = "CONTINUE" ]; then
 		_stop=0

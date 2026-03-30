@@ -1,6 +1,8 @@
 # Check the post by @jafrog to understand this better: http://jafrog.com/2013/11/23/colors-in-terminal.html
 
 function _.style {
+    local ESC="$(printf '\033')"
+    
     #START style numbers by name
     local _fg_bold="1"
     local _fg_italic="3"
@@ -31,13 +33,18 @@ function _.style {
     
     local _text="$1"
     local _styles=""
-    while read -r _style_name; do
-        local _style_number_var_name="_$_style_name"
-        local _style_number="${!_style_number_var_name}"
-		_styles="$_styles$_style_number;"
-    done <<<"$(printf "%s\n" "${@:2}")"
+    shift
+    while [ "$#" -gt 0 ]; do
+        _style_name="$1"
+        _style_number_var_name="_$_style_name"
+        _style_number=""
+        # POSIX-safe indirect expansion using eval
+        eval "_style_number=\"\${${_style_number_var_name}-}\""
+        _styles="$_styles$_style_number;"
+        shift
+    done
 
-    _styles="${ESC}[${_style_numbers%%;}m"
+    _styles="${ESC}[${_styles%%;}m"
 
     printf "%b%s%b" "$_styles" "$_text" "$_style_reset"
 }

@@ -55,7 +55,7 @@ while read -r; do
 			. "$_file_path"
 	else
 			if [ "${_file_path%$_shell_specific_file_extension}" != "$_file_path" ]; then
-				printf "[sourced|program|%s] %s\n" "$_shell_specific_file_extension" "$_file_path" >> "$DOTFILES_HOME/session.log"
+				printf "[sourced|program] %s (%s)\n" "$_file_path" "$_shell_specific_file_extension" >> "$DOTFILES_HOME/session.log"
 				. "$_file_path"
 				continue
 			fi
