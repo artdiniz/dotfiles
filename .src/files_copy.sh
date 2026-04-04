@@ -1,6 +1,4 @@
-#!/usr/bin/env bash
-_dotfiles_src_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-. "$_dotfiles_src_dir/.dotfiles_env_source.sh"
+#!/usr/bin/env dotfiles
 
 _program_path="$1"
 
@@ -11,7 +9,7 @@ elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
 elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
 	_program_path="$_DOTFILES_DIR/shell/$_program_path"
 else
-	_.throw 1 "Unknown program $_program_path"
+	_throw 1 "Unknown program $_program_path"
 fi
 
 _files_copy_output="$(
@@ -24,8 +22,8 @@ while read -r _files_copy_line; do
 	if [ ! -r "$_src_file_path" ]; then
 		printf "%s\n%s\n%s\n\n" \
             "Source file not found. Can't copy" \
-            "Source: $(_.style "$_src_file_path" fg_underline)" \
-            "To:     $(_.style "$_files_copy_line" fg_underline)" 
+            "Source: $(_style "$_src_file_path" fg_underline)" \
+            "To:     $(_style "$_files_copy_line" fg_underline)" 
 		continue
 	fi
 
@@ -33,7 +31,7 @@ while read -r _files_copy_line; do
 	_target_file_name="$(basename "$_target_file_path")"
 	
 	if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
-		if _confirm "File $(_.style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
+		if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
 			_backup_dir="$_program_path/backup"
 			_backup_file_path="$_backup_dir/$_target_file_name"
 			
@@ -41,11 +39,11 @@ while read -r _files_copy_line; do
             if cp "$_target_file_path" "$_backup_file_path"; then
                 :
             else
-                printf "Backup failed. Aborting copy overwrite $(_.style "$_target_file_path" fg_underline)\n\n"
+                printf "Backup failed. Aborting copy overwrite $(_style "$_target_file_path" fg_underline)\n\n"
                 continue
             fi
 		else
-			printf "Aborting copy overwrite $(_.style "$_target_file_path" fg_underline)\n\n"
+			printf "Aborting copy overwrite $(_style "$_target_file_path" fg_underline)\n\n"
 			continue
 		fi
 	fi
@@ -55,10 +53,10 @@ while read -r _files_copy_line; do
     "To:      $_target_file_path"
 
     if cat "$_src_file_path" > "$_target_file_path"; then
-        printf "Success copying: $(_.style "$_target_file_name" fg_underline)\n\n"
+        printf "Success copying: $(_style "$_target_file_name" fg_underline)\n\n"
     else
         cat "$_backup_file_path" > "$_target_file_path"
-        printf "Failed copying: $(_.style "$_target_file_name" fg_underline)\n\n"
+        printf "Failed copying: $(_style "$_target_file_name" fg_underline)\n\n"
     fi
 
 done <<< "$_files_copy_output"

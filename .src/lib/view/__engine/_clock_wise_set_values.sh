@@ -1,4 +1,4 @@
-function _clock_wise_set_values {
+_clock_wise_set_values() {
     local _param_values="$1"
 
 

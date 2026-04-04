@@ -1,6 +1,4 @@
-#!/usr/bin/env bash
-_dotfiles_src_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-. "$_dotfiles_src_dir/.dotfiles_env_source.sh"
+#!/usr/bin/env dotfiles
 
 _program_paths="${1:-}"
 
@@ -37,7 +35,7 @@ if [ -z "$_program_paths" ]; then
     # update _select to have labels
     # to mark as selected, change _select function to highlight selected and toggle selection when item selected.
 
-    _program_paths="$(_.select "Select the programs you want to link files from" --with-labels "$_dirs_with_files_link_select_options")"
+    _program_paths="$(_select "Select the programs you want to link files from" --with-labels "$_dirs_with_files_link_select_options")"
 
     echo "$_program_paths"
     exit
@@ -45,13 +43,13 @@ fi
 
 while read -r _program_path; do
     if [ -d "$_program_path" ]; then
-        _program_path="$(cd "$_program_path" || _.throw 1 "Couldn't open directory: $_program_path"; pwd)"
+        _program_path="$(cd "$_program_path" || _throw 1 "Couldn't open directory: $_program_path"; pwd)"
     elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
         _program_path="$_DOTFILES_DIR/programs/$_program_path"
     elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
         _program_path="$_DOTFILES_DIR/shell/$_program_path"
     else
-        _.throw 1 "Unknown program $_program_path"
+        _throw 1 "Unknown program $_program_path"
     fi
 
     _files_link_output="$(
@@ -68,13 +66,13 @@ while read -r _program_path; do
             # shellcheck disable=SC2154
             printf "%s\n%s\n%s\n\n" \
                 "Source file not found. Can't link." \
-                "Source: $(_.style "$_src_file_path" fg_underline)" \
-                "To:     $(_.style "$_link_path" fg_underline)"
+                "Source: $(_style "$_src_file_path" fg_underline)" \
+                "To:     $(_style "$_link_path" fg_underline)"
             continue
         fi
 
         if [ -r "$_link_path" ] || [ -L "$_link_path" ]; then
-            if _confirm "File $(_.style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
+            if _confirm "File $(_style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
                 _backup_dir="$_program_path/backup"
                 _backup_file_path="$_backup_dir/$_link_name"
                 
@@ -82,11 +80,11 @@ while read -r _program_path; do
                 if mv "$_link_path" "$_backup_file_path"; then
                     :
                 else
-                    printf "Backup failed. Aborting link overwrite %s\n\n" "$(_.style "$_link_path" fg_underline)"
+                    printf "Backup failed. Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
                     continue
                 fi
             else
-                printf "Aborting link overwrite %s\n\n" "$(_.style "$_link_path" fg_underline)"
+                printf "Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
                 continue
             fi
         fi
@@ -96,10 +94,10 @@ while read -r _program_path; do
             "To:     $_link_path"
         
         if ln -s "$_src_file_path" "$_link_path"; then
-            printf "Success linking: %s\n\n" "$(_.style "$_link_name" fg_underline)"
+            printf "Success linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
         else
             cat "$_backup_file_path" > "$_link_path"
-            printf "Failed linking: %s\n\n" "$(_.style "$_link_name" fg_underline)"
+            printf "Failed linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
         fi
 
     done <<< "$(printf "%s\n" "$_files_link_output")"

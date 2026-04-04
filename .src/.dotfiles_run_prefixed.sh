@@ -1,6 +1,4 @@
-#!/usr/bin/env bash
-_dotfiles_src_dir="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-. "$_dotfiles_src_dir/.dotfiles_env_source.sh"
+#!/usr/bin/env dotfiles
 
 _scripts_prefix="$1"
 _program_name="$2"
@@ -15,14 +13,14 @@ elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
 elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
     _program_path="$_DOTFILES_DIR/shell/$_program_path"
 else
-    _.throw 1 "Unknown program $_program_path"
+    _throw 1 "Unknown program $_program_path"
 fi
 
 
 _program_relative_path="${_program_path##$_DOTFILES_DIR/}"
 
 if [ "$_program_relative_path" == "$_program_path" ]; then
-    _.throw 1 "Not a dotfiles program: $_program_path"
+    _throw 1 "Not a dotfiles program: $_program_path"
 fi
 
 _prefixed_scripts="$(
@@ -33,7 +31,7 @@ _prefixed_scripts="$(
 	done
 )"
 
-_selected_scripts="$(_.select "Select which scripts you want to run" "$_prefixed_scripts")"
+_selected_scripts="$(_select "Select which scripts you want to run" "$_prefixed_scripts")"
 
 for file in $_selected_scripts; do
 	echo "Running $file"

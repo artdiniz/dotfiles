@@ -1,4 +1,4 @@
-function _create_string_var {
+_create_string_var() {
 	local _var_name
 	_var_name="$1"
 

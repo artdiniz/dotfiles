@@ -1,4 +1,4 @@
-function _parse_border_description_syntax {
+_parse_border_description_syntax() {
 	local _raw_border="$1"
 	local _border_var_name="$2"
 	local _border_length_var_name="${3:-}"
@@ -38,14 +38,14 @@ function _parse_border_description_syntax {
 		local _STATE_READING_ESCAPE_NEXT=4
 		local _STATE_END_READING=5
 
-		function _set_state {
+		_set_state() {
 			local _char="$1"
 			local _state_var_name="$2"
 			local _previous_state=${!_state_var_name}
 
 			local _state
 			# echo "#char => '$_char'"
-			function _result {
+			_result() {
 				local _new_state=$1
 				# echo "# => $_state_var_name = $_new_state"
 				_create_string_var "$_state_var_name" < <(printf '%s' "$_new_state")

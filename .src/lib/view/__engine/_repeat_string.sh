@@ -1,4 +1,4 @@
-function _repeat_string {
+_repeat_string() {
     local _repeat_size="$1"
     local _string_repeat="${2:-}"
 

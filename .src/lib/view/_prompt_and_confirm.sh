@@ -1,4 +1,4 @@
-function _prompt_and_confirm {
+_prompt_and_confirm() {
     local _prompt_string="$1"
     local _result_var_name="$2"
     local _default_value="${!_result_var_name}"
@@ -19,11 +19,11 @@ function _prompt_and_confirm {
     printf '%s %s \n\n%s\n' \
         "$_prompt_string" \
         "$(test ! -z "$_answer" \
-            && _.style "$_answer" fg_underline \
-            ||  _.style ' will be empty ' bg_black fg_white fg_bold \
+            && _style "$_answer" fg_underline \
+            ||  _style ' will be empty ' bg_black fg_white fg_bold \
         )" \
         "$(
-            _.style "Confirm [y/N] and press Enter" fg_cyan
+            _style "Confirm [y/N] and press Enter" fg_cyan
         )"
 
     read -r < /dev/tty

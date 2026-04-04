@@ -39,5 +39,5 @@ _create_string_var _commands <<-COMMANDS
 COMMANDS
 
 while IFS= read -r _command; do
-	printf \\n"$(_.style \$ fg_red) $(_.style %s fg_bold)"\\n\\n%s\\n\\n\\n "$_command" "$(eval "$_command")"
+	printf \\n"$(_style \$ fg_red) $(_style %s fg_bold)"\\n\\n%s\\n\\n\\n "$_command" "$(eval "$_command")"
 done <<< "$(printf '%s' "$_commands")"

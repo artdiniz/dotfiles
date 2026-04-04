@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 _prompt_string="$1"
 _default_value="$2"
 _prompt_string_with_default_value="$_prompt_string [y/n]"
