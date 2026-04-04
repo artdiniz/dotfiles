@@ -1,5 +1,5 @@
 export _DOTFILES_HAS_ENV=1
-_DOTFILES_DIR="$(test ! -z "$_DOTFILES_DIR" && printf "%s" "$_DOTFILES_DIR" || CDPATH= cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)"
+_DOTFILES_DIR="$(CDPATH= cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)"
 _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 
 # echo "=== BASH ENV RUN BASH_SOURCE[${BASH_SOURCE[@]}] \$0[$0] \$@[$@]"
@@ -25,6 +25,9 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=SCRIPTDIR/lib/infra/_.function_exists.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_.function_exists.sh
 
+# shellcheck source=SCRIPTDIR/lib/infra/_.source.sh
+. "$_DOTFILES_DIR"/.src/lib/infra/_.source.sh
+
 # shellcheck source=lib/infra/_create_string_var.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_create_string_var.sh
 
@@ -40,8 +43,7 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 # shellcheck source=lib/view/_prompt_and_confirm.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_prompt_and_confirm.sh
 
-# shellcheck source=lib/view/_confirm.sh
-. "$_DOTFILES_DIR"/.src/lib/view/_confirm.sh
+_.source "$_DOTFILES_DIR"/.src/lib/view/_confirm.sh
 
 # shellcheck source=lib/view/_render.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_render.sh
