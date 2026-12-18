@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 _texto=""
 
 _create_string_var _texto <<-'ARQUIVO'

@@ -14,7 +14,7 @@
     "javascript.updateImportsOnFileMove.enabled": "always",
     "typescript.updateImportsOnFileMove.enabled": "always",
     "breadcrumbs.enabled": true,
-    "extensions.autoUpdate": false,
+    "extensions.autoUpdate": "off",
     "workbench.editor.showIcons": false,
     "terminal.integrated.confirmOnExit": true,
     "window.zoomLevel": 1.25,
@@ -30,5 +30,7 @@
         "plaintext": false,
         "markdown": false,
         "scminput": false
-    }
+    },
+    "claudeCode.preferredLocation": "panel",
+    "chat.disableAIFeatures": true
 }

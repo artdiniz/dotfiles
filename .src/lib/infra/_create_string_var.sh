@@ -1,6 +1,10 @@
-_create_string_var() {
-	local _var_name
-	_var_name="$1"
+#!/usr/bin/env dotfiles
 
-	IFS='' read -rd '' "$_var_name" || [ $? -eq 1 ] && :
-}
+# Read all of stdin into a variable, preserving trailing newlines.
+# POSIX command substitution strips trailing newlines, so we append a
+# sentinel byte 'x' before the strip happens, then remove it afterwards.
+# This way any \n's at the end of the original input are preserved.
+_csv_content="$(cat; printf x)"
+_csv_content="${_csv_content%x}"
+
+_caller_eval "$1" "$_csv_content"

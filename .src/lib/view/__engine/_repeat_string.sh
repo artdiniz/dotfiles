@@ -1,42 +1,36 @@
 _repeat_string() {
-    local _repeat_size="$1"
-    local _string_repeat="${2:-}"
+	_rs_size="$1"
+	_rs_str="${2:- }"
 
-    [ -z "$_string_repeat" ] && local _string_repeat=' ';
-    
-    local _string_length="${#_string_repeat}"
-  
-    local _repeat
-    if [ $_string_length -gt 1 ]; then
-        _repeat=$(( ($_repeat_size / $_string_length) + 1 ))
-    else
-        _repeat="$_repeat_size"
-    fi
+	# Build repeated string until it reaches at least the requested size
+	_rs_result=""
+	while [ "${#_rs_result}" -lt "$_rs_size" ]; do
+		_rs_result="$_rs_result$_rs_str"
+	done
 
-    local _result_with_tail=""
-    local i=0; while [ $i -lt $_repeat ]; do
-        _result_with_tail+="$_string_repeat"
-        i=$(( $i + 1 ))
-    done
+	# Truncate to exact size by removing trailing chars (POSIX, no external tools)
+	while [ "${#_rs_result}" -gt "$_rs_size" ]; do
+		_rs_result="${_rs_result%?}"
+	done
 
-    # printf "%s" "$_repeat_size $_repeat $_number_of_backslashes $_result_with_tail"
-
-
-    # if [ $_number_of_backslashes -gt 0 ]; then
-    #     printf "%s" "$_repeat_size $_repeat $_number_of_backslashes [$_result_with_tail]"
-
-    #     _repeat_size="$(( $_repeat_size * $_number_of_backslashes * 2 ))"
-
-    #     # printf "$_repeat_size $_number_of_backslashes"
-    # fi
-
-    local _result="${_result_with_tail:0:$_repeat_size}"
-
-    local  _number_of_backslashes="$(awk -F'\' '{print NF-1}'<<<"$_string_repeat")"
-
-    if [ $_number_of_backslashes -gt 0 ]; then
-        sed 's/\\/\\\\/g' <<< "$_result"
-    else
-        printf %s "$_result"
-    fi
+	# If the source string contained backslashes, escape them in the output so
+	# downstream printf "%b" doesn't interpret them as escape sequences.
+	case "$_rs_str" in
+		*\\*)
+			_rs_escaped=""
+			_rs_remaining="$_rs_result"
+			while [ -n "$_rs_remaining" ]; do
+				_rs_first="${_rs_remaining%"${_rs_remaining#?}"}"
+				case "$_rs_first" in
+					\\) _rs_escaped="$_rs_escaped\\\\" ;;
+					*)  _rs_escaped="$_rs_escaped$_rs_first" ;;
+				esac
+				_rs_remaining="${_rs_remaining#?}"
+			done
+			printf '%s' "$_rs_escaped"
+			;;
+		*)
+			printf '%s' "$_rs_result"
+			;;
+	esac
 }

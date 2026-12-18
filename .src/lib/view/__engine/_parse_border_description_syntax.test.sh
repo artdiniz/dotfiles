@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 _border_a='3(_\\\)(_\\\)*)(alo)'
 _border_b='\'
 _border_c='\ \'

@@ -1,58 +1,58 @@
 _clock_wise_set_values() {
-    local _param_values="$1"
+	_cwsv_param_values="$1"
+	_cwsv_top_var="$2"
+	_cwsv_right_var="$3"
+	_cwsv_bottom_var="$4"
+	_cwsv_left_var="$5"
 
+	# Parse space-separated values without bash arrays.
+	# Use shift-based positional parameters in a subshell-safe way.
+	_cwsv_v1=""
+	_cwsv_v2=""
+	_cwsv_v3=""
+	_cwsv_v4=""
+	_cwsv_count=0
+	# Word-split the input. Disable globbing temporarily.
+	set -f
+	# shellcheck disable=SC2086
+	set -- $_cwsv_param_values
+	set +f
+	_cwsv_count=$#
+	[ "$_cwsv_count" -ge 1 ] && _cwsv_v1="$1"
+	[ "$_cwsv_count" -ge 2 ] && _cwsv_v2="$2"
+	[ "$_cwsv_count" -ge 3 ] && _cwsv_v3="$3"
+	[ "$_cwsv_count" -ge 4 ] && _cwsv_v4="$4"
 
-    local _top_value_var_name="$2"
-    local _right_value_var_name="$3"
-    local _bottom_value_var_name="$4"
-    local _left_value_var_name="$5"
+	errr
 
-    local _top_value _right_value _bottom_value _left_value
+	if [ "$_cwsv_count" -eq 0 ]; then
+		return 0
+	fi
 
+	if [ "$_cwsv_count" -eq 1 ]; then
+		_cwsv_top="$_cwsv_v1"
+		_cwsv_right="$_cwsv_v1"
+		_cwsv_bottom="$_cwsv_v1"
+		_cwsv_left="$_cwsv_v1"
+	elif [ "$_cwsv_count" -eq 2 ]; then
+		_cwsv_top="$_cwsv_v1"
+		_cwsv_right="$_cwsv_v2"
+		_cwsv_bottom="$_cwsv_v1"
+		_cwsv_left="$_cwsv_v2"
+	elif [ "$_cwsv_count" -eq 3 ]; then
+		_cwsv_top="$_cwsv_v1"
+		_cwsv_right="$_cwsv_v2"
+		_cwsv_bottom="$_cwsv_v3"
+		_cwsv_left="$_cwsv_v2"
+	else
+		_cwsv_top="$_cwsv_v1"
+		_cwsv_right="$_cwsv_v2"
+		_cwsv_bottom="$_cwsv_v3"
+		_cwsv_left="$_cwsv_v4"
+	fi
 
-    # local state
-    # local _current_value
-    # while IFS='' read -r _value<<<"$_param_values"; do
-    #     _current_state="$(_set_state_for "$_value")"
-    #     if [ $_current_state -eq $_read_next ]; then 
-
-    #     fi
-    # done
-
-    IFS=' ' read -ra _values_array<<<"$_param_values"
-
-    if [ ! -z "${_values_array[0]:-}" ]; then
-        if [ -z "${_values_array[1]:-}" ]; then
-            _value="${_values_array[0]:-}"
-            _top_value="$_value"
-            _right_value="$_value"
-            _bottom_value="$_value"
-            _left_value="$_value"
-        elif [ -z "${_values_array[2]:-}" ]; then
-            _vertical_value="${_values_array[0]}"
-            _horizontal_value="${_values_array[1]}"
-
-            _top_value="$_vertical_value"
-            _right_value="$_horizontal_value"
-            _bottom_value="$_vertical_value"
-            _left_value="$_horizontal_value"
-        elif [ -z "${_values_array[3]:-}" ]; then
-            _top_value="${_values_array[0]}"
-            _horizontal_value="${_values_array[1]}"
-            _bottom_value="${_values_array[2]}"
-            
-            _right_value="$_horizontal_value"
-            _left_value="$_horizontal_value"
-        else
-            _top_value="${_values_array[0]}"
-            _right_value="${_values_array[1]}"
-            _bottom_value="${_values_array[2]}"
-            _left_value="${_values_array[3]}"
-        fi
-
-        read -r "$_top_value_var_name" <<< "$_top_value"
-        read -r "$_right_value_var_name" <<< "$_right_value"
-        read -r "$_bottom_value_var_name" <<< "$_bottom_value"
-        read -r "$_left_value_var_name" <<< "$_left_value"
-    fi
+	eval "$_cwsv_top_var=\$_cwsv_top"
+	eval "$_cwsv_right_var=\$_cwsv_right"
+	eval "$_cwsv_bottom_var=\$_cwsv_bottom"
+	eval "$_cwsv_left_var=\$_cwsv_left"
 }

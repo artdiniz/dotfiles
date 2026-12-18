@@ -63,7 +63,6 @@ while read -r _program_path; do
         _src_file_path="$_program_path/files/$_link_name"
 
         if [ ! -r "$_src_file_path" ]; then
-            # shellcheck disable=SC2154
             printf "%s\n%s\n%s\n\n" \
                 "Source file not found. Can't link." \
                 "Source: $(_style "$_src_file_path" fg_underline)" \

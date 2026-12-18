@@ -1,4 +1,4 @@
-export _DOTFILES_HAS_ENV=1
+_DOTFILES_HAS_ENV=1
 _DOTFILES_DIR="$(CDPATH= cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)"
 _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 
@@ -11,11 +11,12 @@ _DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 . "$_DOTFILES_DIR"/.src/lib/error_handling/_throw.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_function_exists.sh
 . "$_DOTFILES_DIR"/.src/lib/infra/_source.sh
-. "$_DOTFILES_DIR"/.src/lib/infra/_create_string_var.sh
+. "$_DOTFILES_DIR"/.src/lib/infra/_caller_eval.sh
 . "$_DOTFILES_DIR"/.src/lib/view/_prompt_and_confirm.sh
 
 # --- Standalone scripts via _source ---
 
+_source "$_DOTFILES_DIR"/.src/lib/infra/_create_string_var.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_get_script_path.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_json_utils.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_string_contains.sh
