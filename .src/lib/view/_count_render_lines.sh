@@ -1,4 +1,4 @@
 #!/usr/bin/env dotfiles
 _render_string="$1"
-read -r _count <<< "$(printf "${_render_string#\\n}\n" | wc -l)"
-echo $_count
+_count="$(printf '%b\n' "${_render_string#\\n}" | wc -l)"
+printf '%d\n' "$_count"

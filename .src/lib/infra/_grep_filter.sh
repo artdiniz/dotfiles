@@ -1,3 +1,3 @@
 #!/usr/bin/env dotfiles
 
-grep $@ || test $? = 1
+grep "$@" || test $? = 1

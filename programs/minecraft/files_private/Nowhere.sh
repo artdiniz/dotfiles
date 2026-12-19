@@ -1,1 +1,1 @@
-echo "~/Dropbox/Backup/Minecraft/Nowhere"
+echo "$HOME/Dropbox/Backup/Minecraft/Nowhere"

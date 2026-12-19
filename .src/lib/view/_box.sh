@@ -34,6 +34,8 @@ _left_border_descriptor='2(|)(|)'
 _clock_wise_set_values "$_border_descriptors" _top_border_descriptor _right_border_descriptor _bottom_border_descriptor _left_border_descriptor
 
 # Parse border syntax for each side. POSIX indirect expansion via eval.
+_border_value=""
+_left_border_descriptor_length=0
 for _border_var_name in _top_border_descriptor _right_border_descriptor _bottom_border_descriptor _left_border_descriptor; do
     eval "_border_value=\${$_border_var_name}"
     _parse_border_description_syntax "$_border_value" "$_border_var_name" "${_border_var_name}_length"
@@ -104,6 +106,7 @@ EOF
 
 # Render content lines
 _box_content=""
+_rbl_out=""
 _current_box_line_number=$_padding_top_size
 while IFS= read -r _content_line; do
     _render_box_line "$_content_line" "$_current_box_line_number" _rbl_out

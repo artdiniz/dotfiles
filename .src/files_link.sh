@@ -99,5 +99,9 @@ while read -r _program_path; do
             printf "Failed linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
         fi
 
-    done <<< "$(printf "%s\n" "$_files_link_output")"
-done <<< "$(printf "%s\n" "$_program_paths")"
+    done <<EOF
+$_files_link_output
+EOF
+done <<EOF
+$_program_paths
+EOF

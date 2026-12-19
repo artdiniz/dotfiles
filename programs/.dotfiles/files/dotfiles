@@ -12,18 +12,28 @@ done
 
 _DOTFILES_DIR="$(CDPATH='' cd -P "$(dirname "$_self")/../../.." && pwd)"
 
-_bash=""
-for _candidate in /opt/homebrew/bin/bash /usr/local/bin/bash "$(command -v bash 2>/dev/null || true)" /bin/bash; do
-    if [ -n "$_candidate" ] && [ -x "$_candidate" ]; then
-        _bash="$_candidate"
-        break
-    fi
-done
+_shell=""
+if [ -n "${_DOTFILES_SHELL:-}" ] && [ -x "$_DOTFILES_SHELL" ]; then
+    _shell="$_DOTFILES_SHELL"
+else
+    for _candidate in /opt/homebrew/bin/bash /usr/local/bin/bash "$(command -v bash 2>/dev/null || true)" /bin/bash "$(command -v sh 2>/dev/null || true)" /bin/sh; do
+        if [ -n "$_candidate" ] && [ -x "$_candidate" ]; then
+            _shell="$_candidate"
+            break
+        fi
+    done
+fi
 
-if [ -z "$_bash" ]; then
-    printf 'dotfiles: bash is required but was not found\n' >&2
+if [ -z "$_shell" ]; then
+    printf 'dotfiles: no POSIX shell found\n' >&2
     exit 127
 fi
+
+export _DOTFILES_SHELL="$_shell"
+_uses_bash_env=0
+case "${_shell##*/}" in
+    bash|bash[0-9]*) _uses_bash_env=1 ;;
+esac
 
 if [ "$#" -lt 1 ]; then
     printf 'dotfiles: missing script argument\n' >&2
@@ -33,11 +43,23 @@ fi
 _script="$1"
 shift
 
+if [ "$_uses_bash_env" -eq 0 ]; then
+    case "$_script" in
+        */*) ;;
+        *) _script="./$_script" ;;
+    esac
+fi
+
 export DOTFILES_ENV_FILE="$_DOTFILES_DIR/.src/.dotfiles_env.sh"
 export BASH_ENV="$DOTFILES_ENV_FILE"
 
 if [ -n "${_TRAP_ERROR_FILE:-}" ]; then
-    exec "$_bash" "$_script" "$@"
+    if [ "$_uses_bash_env" -eq 1 ]; then
+        exec "$_shell" "$_script" "$@"
+    else
+        # shellcheck disable=SC2016
+        exec "$_shell" -c '. "$DOTFILES_ENV_FILE"; . "$0"' "$_script" "$@"
+    fi
 fi
 
 _TRAP_ERROR_FILE="/tmp/_trap_err_$$_$(date +%s)"
@@ -45,7 +67,12 @@ export _TRAP_ERROR_FILE
 : > "$_TRAP_ERROR_FILE"
 trap 'rm -f "$_TRAP_ERROR_FILE" "${_TRAP_ERROR_FILE}.msg"' EXIT INT HUP TERM
 
-_DOTFILES_IS_ROOT_PROCESS=1 "$_bash" "$_script" "$@"
+if [ "$_uses_bash_env" -eq 1 ]; then
+    _DOTFILES_IS_ROOT_PROCESS=1 "$_shell" "$_script" "$@"
+else
+    # shellcheck disable=SC2016
+    _DOTFILES_IS_ROOT_PROCESS=1 "$_shell" -c '. "$DOTFILES_ENV_FILE"; . "$0"' "$_script" "$@"
+fi
 _rc=$?
 
 if [ -s "$_TRAP_ERROR_FILE" ]; then

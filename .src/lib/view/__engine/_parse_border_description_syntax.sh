@@ -72,16 +72,16 @@ _parse_border_description_syntax() {
 			# Compute next state
 			_pbds_next_state=$_pbds_state
 			case "$_pbds_state" in
-				$_pbds_STATE_NOT_READING|$_pbds_STATE_END_READING)
+				"$_pbds_STATE_NOT_READING"|"$_pbds_STATE_END_READING")
 					[ "$_pbds_char" = "(" ] && _pbds_next_state=$_pbds_STATE_START_READING
 					;;
-				$_pbds_STATE_READING_ESCAPE_NEXT)
+				"$_pbds_STATE_READING_ESCAPE_NEXT")
 					_pbds_next_state=$_pbds_STATE_READING
 					;;
-				$_pbds_STATE_START_READING|$_pbds_STATE_READING)
+				"$_pbds_STATE_START_READING"|"$_pbds_STATE_READING")
 					if [ "$_pbds_char" = ")" ]; then
 						_pbds_next_state=$_pbds_STATE_END_READING
-					elif [ "$_pbds_char" = '\' ]; then
+					elif [ "$_pbds_char" = "\\" ]; then
 						_pbds_next_state=$_pbds_STATE_READING_ESCAPE_NEXT
 					else
 						_pbds_next_state=$_pbds_STATE_READING
@@ -92,7 +92,7 @@ _parse_border_description_syntax() {
 
 			# Apply state actions
 			if [ "$_pbds_state" -eq "$_pbds_STATE_READING" ]; then
-				if [ "$_pbds_char" = '\' ]; then
+				if [ "$_pbds_char" = "\\" ]; then
 					_pbds_current_border="$_pbds_current_border\\\\"
 				else
 					_pbds_current_border="$_pbds_current_border$_pbds_char"

@@ -1,8 +1,7 @@
-_border_a='3(_\\\)(_\\\)*)(alo)'
-_border_b='\'
-_border_c='\ \'
-_border_a='3(_\\\)(_\\\)*)(alo)'
+#!/usr/bin/env dotfiles
+. "$_DOTFILES_DIR"/.src/lib/view/__engine/_clock_wise_set_values.sh
 
+_clockwise_test_values=""
 _create_string_var _clockwise_test_values <<-BORDER_DESCRIPTIONS
 	1
 	1 2
@@ -23,4 +22,6 @@ while IFS= read -r _clockwise_values; do
 	eval "$_command"
 
 	printf \\n"$(_style \$ fg_red) $(_style %s fg_bold)"'\n\ntop: "%s" right: "%s" bottom: "%s" left: "%s"\n\n\n' "$_command" "$a" "$b" "$c" "$d"
-done <<<"$(printf '%s' "$_clockwise_test_values")"
+done <<EOF
+$_clockwise_test_values
+EOF

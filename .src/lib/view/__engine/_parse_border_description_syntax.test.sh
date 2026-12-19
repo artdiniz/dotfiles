@@ -2,8 +2,9 @@
 . "$_DOTFILES_DIR"/.src/lib/view/__engine/_parse_border_description_syntax.sh
 
 _border_a='3(_\\\)(_\\\)*)(alo)'
-_border_b='\'
-_border_c='\ \'
+_border_b="\\"
+_border_c="\\ \\"
+_border_descriptions=""
 _create_string_var _border_descriptions <<-BORDER_DESCRIPTIONS
 	$_border_a
 	$_border_b
@@ -24,4 +25,6 @@ while IFS= read -r _description; do
 	eval "$_command"
 
 	printf \\n"$(_style \$ fg_red) $(_style %s fg_bold)"\\n\\n%s\\n\\n "$_command" "$_result_border"
-done <<<"$(printf '%s' "$_border_descriptions")"
+done <<EOF
+$_border_descriptions
+EOF

@@ -1,2 +1,5 @@
 #!/usr/bin/env dotfiles
-[[ "$OSTYPE" =~ ^darwin ]] || exit 121
+case "$(uname -s)" in
+	Darwin*) ;;
+	*) exit 121 ;;
+esac

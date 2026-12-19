@@ -38,10 +38,27 @@ How errors propagate from a failing command up to a formatted stack trace, and h
 3. `command -v bash`
 4. `/bin/bash`
 
-Because `.shellcheckrc` defaults to `shell=sh`, the core runtime stays 100% POSIX `sh` and loads only two tiny `# shellcheck shell=bash` enhancement adapters (`_run_bash.sh`, `_trap_bash.sh`) when `$BASH_VERSION` is set:
-- **POSIX `sh` fallback (`dash`/`ash`):** Uses `set -eu`, `INT`/`HUP` traps, real-PID detection via `sh -c 'ps -o ppid= -p "$PPID"'`, `_source` via `(POSIXLY_CORRECT=1; set)`, and `_export`.
+Because `.shellcheckrc` defaults to `shell=sh`, the core runtime stays 100% POSIX `sh` and loads only two tiny `# shellcheck shell=bash` enhancement adapters (`_run_bash.sh`, `_trap_bash.sh`) when `$BASH_VERSION` is set.
+
+`programs/.dotfiles/files/dotfiles` selects the runtime in order:
+1. `_DOTFILES_SHELL` (if set and executable — used by the test matrix)
+2. `/opt/homebrew/bin/bash`, `/usr/local/bin/bash`, `command -v bash`, `/bin/bash`
+3. `command -v sh`, `/bin/sh` (POSIX fallback via `-c '. "$DOTFILES_ENV_FILE"; . "$0"'`)
+
+- **POSIX `sh` fallback (`dash`/`ash`):** Uses `set -eu`, `INT`/`HUP` traps, `_trap_sh_exit` `EXIT` fallback (flushes `_throw` frames and invokes `_onexit` without flagging intentional `exit N`), real-PID detection via `sh -c 'ps -o ppid= -p "$PPID"'`, `_source` via `(POSIXLY_CORRECT=1; set)`, and `_export`.
 - **Stock macOS (Bash 3.2):** Progressively enables `set -Eo pipefail`, `ERR` trap, and `BASH_SOURCE`/`BASH_LINENO` stack traces (top-level & call-site lines exact; dot-sourced function bodies report function definition line). Skips global `EXIT` trap to avoid Bash 3.2's `set -u` + `EXIT` exit-0 bug (`set -u` exits `1` cleanly with Bash stderr).
 - **Ubuntu / macOS + Homebrew (Bash 4+/5+):** Automatically upgrades to exact inside-function line numbers and enables the `EXIT` trap + `exit()` override so `set -u` unbound variables also format into `[UNCAUGHT ERROR]`.
+
+## Local multi-shell test environment
+
+To test all 3 runtime tiers locally without installing shells globally:
+
+```sh
+./.src/lib/error_handling/test_setup.sh          # builds bash 5.2.37 & dash 0.5.12 into gitignored .test_env/
+./.src/lib/error_handling/error_handling.test.sh --all
+```
+
+Pass `--force` to `test_setup.sh` to rebuild, or `--shell /path/to/sh` to `error_handling.test.sh` to run against a single shell.
 
 ## Call-stack file format
 

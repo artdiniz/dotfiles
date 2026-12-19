@@ -8,13 +8,13 @@ fi
 _string="$1"
 _desired_size="$2"
 
-# Validate that desired_size is a positive integer
-# Use expr for POSIX-compliant integer check
-expr "$_desired_size" + 1 >/dev/null 2>&1
-if [ $? -ne 0 ] || [ "$_desired_size" -lt 0 ]; then
-  printf "%s\n" "Error: Desired size must be a non-negative integer." >&2
-  exit 1
-fi
+# Validate that desired_size is a non-negative integer
+case "$_desired_size" in
+  ''|*[!0-9]*)
+    printf "%s\n" "Error: Desired size must be a non-negative integer." >&2
+    exit 1
+    ;;
+esac
 
 # Get the current length of the string
 # ${#parameter} is standard in POSIX shell for string length

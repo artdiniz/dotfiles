@@ -1,6 +1,8 @@
 #!/usr/bin/env dotfiles
 IFS_OLD="$IFS"
-IFS=$'\n'
+_nl='
+'
+IFS="$_nl"
 
 _select_prompt="$1"
 
@@ -14,6 +16,7 @@ _options="$2"
 _selected_options="${3:-}"
 
 _options_with_labels="$(
+	# shellcheck disable=SC2086
 	set -- ${_options}
 	while [ "$#" -gt 0 ]; do
 		_option_value="$1"
@@ -55,6 +58,7 @@ _options_with_labels="$(
 _selection=""
 _stop=1
 
+# shellcheck disable=SC2086
 _select_alternative "$_select_prompt" _selection $_options_with_labels "CONTINUE" "$(_style "CONTINUE" fg_bold fg_italic)"
 
 if [ "$_selection" = "CONTINUE" ]; then
@@ -97,7 +101,7 @@ if [ $_stop -eq 0 ]; then
 	printf '%b' "$_selected_options"
 	exit 0
 elif [ -n "$_old_selected_options" ] && [ -n "$_new_selected_options" ]; then
-	_selected_options="$_old_selected_options"$'\n'"$_new_selected_options"
+	_selected_options="$_old_selected_options$_nl$_new_selected_options"
 elif [ -n "$_old_selected_options" ]; then
 	_selected_options="$_old_selected_options"
 elif [ -n "$_new_selected_options" ]; then

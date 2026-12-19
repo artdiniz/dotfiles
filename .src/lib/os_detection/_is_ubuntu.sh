@@ -1,2 +1,2 @@
 #!/usr/bin/env dotfiles
-[ -r /etc/issue ] && [[ "$(cat /etc/issue)" =~ Ubuntu ]] || exit 122
+[ -r /etc/issue ] && grep -q Ubuntu /etc/issue || exit 122

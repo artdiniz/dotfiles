@@ -3,7 +3,7 @@
 _program_path="$1"
 
 if [ -d "$_program_path" ]; then
-	_program_path="$(cd "$_program_path"; pwd)"
+	_program_path="$(cd "$_program_path" || exit 1; pwd)"
 elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
 	_program_path="$_DOTFILES_DIR/programs/$_program_path"
 elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
@@ -19,10 +19,6 @@ fi
 _files_modify_output="$(
 	"$_program_path/files_modify.sh"
 )"
-
-_files_mod_handler_application_json="_json_utils"
-_files_mod_handler_yaml="" #TODO
-_files_mod_handler_xml="" #TODO
 
 while read -r _files_modify_line; do
 	if [ ! -r "$_files_modify_line" ]; then
@@ -53,8 +49,11 @@ while read -r _files_modify_line; do
 			continue
 		fi
 
-		_files_mod_handler_name="_files_mod_handler_${_target_file_extension}"
-		if [ -z "${!_files_mod_handler_name:-}" ]; then
+		case "$_target_file_extension" in
+			application_json) _files_mod_handler="_json_utils" ;;
+			*) _files_mod_handler="" ;;
+		esac
+		if [ -z "$_files_mod_handler" ]; then
 			_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
 				"Not a supported file extension for modification:" \
 				"Source File: '$_src_file_path'" \
@@ -68,7 +67,7 @@ while read -r _files_modify_line; do
 		_target_file_name="$(basename "$_target_file_path")"
 
 		_log printf "%s\n%s\n%s\n%s\n\n" \
-			"Handler:      ${!_files_mod_handler_name}" \
+			"Handler:      $_files_mod_handler" \
 			"Copying:      $(_parse_to_path_with_tilde "$_src_file_path")" \
 			"Target file:  $(_parse_to_path_with_tilde "$_target_file_path")" \
 			"Target prop:  $_target_prop_path" \
@@ -81,19 +80,24 @@ while read -r _files_modify_line; do
 				
 				mkdir -p "$_backup_dir"
 				cp "$_target_file_path" "$_backup_file_path"
-				${!_files_mod_handler_name} read "$(cat "$_target_file_path")" "$_target_prop_path" > "$_backup_file_path_with_prop"
+				"$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" > "$_backup_file_path_with_prop"
 			else
-				_log printf "Aborting mod overwrite $(_style "$_target_file_path" fg_underline)\n\n"
+				_log printf 'Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
 				continue
 			fi
 		fi
 
-		if ${!_files_mod_handler_name} write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" > "$_target_file_path"; then
-			_log printf "Success modifying: $_target_file_name$(_style "@" fg_cyan fg_bold)$_target_prop_path\n\n"
+		if _modified_content="$("$_files_mod_handler" write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")")"; then
+			printf '%s\n' "$_modified_content" > "$_target_file_path"
+			_log printf 'Success modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
 		else
 			cat "$_backup_file_path" > "$_target_file_path"
-			_log printf "Failed modifying: $_target_file_name$(_style "@" fg_cyan fg_bold)$_target_prop_path\n\n"
+			_log printf 'Failed modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
 		fi
-	done <<< "$_src_files_paths"
-done <<< "$_files_modify_output"
+	done <<EOF
+$_src_files_paths
+EOF
+done <<EOF
+$_files_modify_output
+EOF
 

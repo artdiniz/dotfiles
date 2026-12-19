@@ -3,7 +3,7 @@
 _program_path="$1"
 
 if [ -d "$_program_path" ]; then
-	_program_path="$(cd "$_program_path"; pwd)"
+	_program_path="$(cd "$_program_path" || exit 1; pwd)"
 elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
 	_program_path="$_DOTFILES_DIR/programs/$_program_path"
 elif [ -d "$_DOTFILES_DIR/shell/$_program_path" ]; then
@@ -39,11 +39,11 @@ while read -r _files_copy_line; do
             if cp "$_target_file_path" "$_backup_file_path"; then
                 :
             else
-                printf "Backup failed. Aborting copy overwrite $(_style "$_target_file_path" fg_underline)\n\n"
+                printf 'Backup failed. Aborting copy overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
                 continue
             fi
 		else
-			printf "Aborting copy overwrite $(_style "$_target_file_path" fg_underline)\n\n"
+			printf 'Aborting copy overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
 			continue
 		fi
 	fi
@@ -53,11 +53,13 @@ while read -r _files_copy_line; do
     "To:      $_target_file_path"
 
     if cat "$_src_file_path" > "$_target_file_path"; then
-        printf "Success copying: $(_style "$_target_file_name" fg_underline)\n\n"
+        printf 'Success copying: %s\n\n' "$(_style "$_target_file_name" fg_underline)"
     else
         cat "$_backup_file_path" > "$_target_file_path"
-        printf "Failed copying: $(_style "$_target_file_name" fg_underline)\n\n"
+        printf 'Failed copying: %s\n\n' "$(_style "$_target_file_name" fg_underline)"
     fi
 
-done <<< "$_files_copy_output"
+done <<EOF
+$_files_copy_output
+EOF
 

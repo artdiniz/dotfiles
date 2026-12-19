@@ -4,16 +4,13 @@ _file_path="$1"
 _file_dirname="$(dirname "$_file_path")"
 _file_name="$(basename "$_file_path")"
 
-_inputed_file_content=""
-while read -r _stdin; do
-    _inputed_file_content+="$_stdin\\n"
-done
+_inputed_file_content="$(cat; printf x)"
+_inputed_file_content="${_inputed_file_content%x}"
+_nl='
+'
+_file_content="${_inputed_file_content#"$_nl"}"
 
-# If present, removes newline at the end of file, and then inserts newline at the end
-# This guarantees that there will be always at least one newline at the end of the file
-_file_content="$(printf "${_inputed_file_content#\\n}\n")"
-
-$(
-    cd "$_file_dirname"
-    cat > "$_file_name" <<< "$(printf "$_file_content")"
+(
+	cd "$_file_dirname" || exit 1
+	printf '%s\n' "$_file_content" > "$_file_name"
 )

@@ -104,6 +104,7 @@ _trap_interruption() {
 		_oninterrupt "$_tp_int_code" "$_tp_int_lineno" "$0"
 	fi
 
+	_trap_err_handled=1
 	_tp_int_exit="$_tp_int_code"
 	unset _tp_int_code _tp_int_lineno
 	exit "$_tp_int_exit"
@@ -111,6 +112,33 @@ _trap_interruption() {
 
 trap '_trap_interruption $? $LINENO' INT HUP
 
-if [ "${_DOTFILES_STRICT_MODE:-1}" = "1" ] && [ -n "${BASH_VERSION:-}" ]; then
-	. "$_DOTFILES_DIR"/.src/lib/error_handling/_trap_bash.sh
+if [ "${_DOTFILES_STRICT_MODE:-1}" = "1" ]; then
+	if [ -n "${BASH_VERSION:-}" ]; then
+		. "$_DOTFILES_DIR"/.src/lib/error_handling/_trap_bash.sh
+	else
+		_trap_sh_exit() {
+			_tp_sh_code="$1"
+			_tp_sh_lineno="${2:-0}"
+			if [ "$_tp_sh_code" -ne 0 ] && [ "$_trap_err_handled" = 0 ]; then
+				_trap_err_handled=1
+				if [ -n "${_throw_error_message:-}" ] && [ ! -f "${_TRAP_ERROR_FILE}.msg" ]; then
+					printf '%s' "$_throw_error_message" > "${_TRAP_ERROR_FILE}.msg"
+				fi
+				if [ -n "${_throw_error_message:-}" ] || [ -s "$_TRAP_ERROR_FILE" ]; then
+					_throw_error_message=""
+					_trap_push_caller_frames "$_tp_sh_code" "$_tp_sh_lineno"
+				fi
+				if _trap_is_root_process && [ -s "$_TRAP_ERROR_FILE" ]; then
+					_print_call_stack "$_tp_sh_code"
+					: > "$_TRAP_ERROR_FILE"
+					rm -f "${_TRAP_ERROR_FILE}.msg"
+				fi
+			fi
+			if _function_exists '_onexit'; then
+				_onexit "$_tp_sh_code" "$_tp_sh_lineno" "$0"
+			fi
+			unset _tp_sh_code _tp_sh_lineno
+		}
+		trap '_trap_sh_exit $? $LINENO' EXIT
+	fi
 fi

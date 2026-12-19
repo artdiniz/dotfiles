@@ -21,8 +21,10 @@ shift
 _option_values_str=""
 _option_labels_str=""
 _num_options=0
+_nl='
+'
 
-# Build space-separated strings of values and labels
+# Build newline-separated strings of values and labels
 while [ "$#" -gt 0 ]; do
 	_current_value="$1"
 	shift
@@ -34,9 +36,8 @@ while [ "$#" -gt 0 ]; do
 		_current_label="$_current_value"
 	fi
 
-	# Quoting each value/label is essential to handle spaces correctly when parsing later
-	_option_values_str="$_option_values_str${_option_values_str:+$'\n'}$_current_value"
-	_option_labels_str="$_option_labels_str${_option_labels_str:+$'\n'}$_current_label"
+	_option_values_str="$_option_values_str${_option_values_str:+$_nl}$_current_value"
+	_option_labels_str="$_option_labels_str${_option_labels_str:+$_nl}$_current_label"
 	_num_options=$((_num_options + 1))
 done
 
@@ -49,17 +50,12 @@ _log printf "%s\n" "$_select_prompt"
 _log printf "%s\n" "==== "
 
 _current_option_idx=0
-_temp_values_str="$_option_values_str"
-_temp_labels_str="$_option_labels_str"
-
-set -- $_temp_labels_str # Temporarily set positional parameters from the labels string
-
-while [ "$#" -gt 0 ]; do
+while IFS= read -r _display_label; do
   _current_option_idx=$((_current_option_idx + 1))
-  _display_label="$1"
   _log printf "%s) %s\n" "$_current_option_idx" "$_display_label"
-  shift # Move to the next label
-done
+done <<EOF
+$_option_labels_str
+EOF
 
 # Read user input
 read -r _input
@@ -79,7 +75,7 @@ _select_clear() {
 }
 
 # Validate input
-if ! printf "%d" "$_input" &>/dev/null; then
+if ! printf "%d" "$_input" >/dev/null 2>&1; then
   _throw 127 "Invalid input. Please enter a number."
 fi
 
@@ -87,17 +83,15 @@ if [ "$_input" -ge 1 ] && [ "$_input" -le "$_num_options" ]; then
   # Valid selection, now find the corresponding value
   _selected_value=""
   _current_option_idx=0
-  set -- $_option_values_str # Temporarily set positional parameters from the values string
-
-  while [ "$#" -gt 0 ]; do
+  while IFS= read -r _candidate_value; do
 	_current_option_idx=$((_current_option_idx + 1))
 	if [ "$_current_option_idx" -eq "$_input" ]; then
-	  # Remove surrounding quotes from the actual value before assigning
-	  _selected_value="$1"
+	  _selected_value="$_candidate_value"
 	  break
 	fi
-	shift # Move to the next value
-  done
+  done <<EOF
+$_option_values_str
+EOF
 
   _export "$_result_var" "$_selected_value"
 else
