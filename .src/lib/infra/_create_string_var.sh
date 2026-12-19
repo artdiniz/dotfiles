@@ -7,4 +7,4 @@
 _csv_content="$(cat; printf x)"
 _csv_content="${_csv_content%x}"
 
-_caller_eval "$1" "$_csv_content"
+_export "$1" "$_csv_content"

@@ -1,227 +1,126 @@
 # Error Capture Architecture
 
-How errors propagate from a failing command up to a formatted stack trace.
+How errors propagate from a failing command up to a formatted stack trace, and how subprocess helpers mutate caller variables.
 
 ## Components
 
 | File | Role |
 |------|------|
-| `programs/.dotfiles/files/dotfiles` | Shebang interpreter — bootstraps env via `BASH_ENV`, sets `_DOTFILES_SCRIPT` |
-| `lib/error_handling/_run_@.sh` | Strict mode (`set -eu`, `set -E`, `pipefail`) |
-| `lib/error_handling/_trap_@.sh` | Traps (`ERR`, `EXIT`, `INT`, `HUP`), `_trap_err`, `exit` override, formatter |
-| `lib/error_handling/_throw.sh` | Manual error throwing (`_throw 1 "message"`) |
-| `lib/infra/_source.sh` | Wraps standalone scripts as functions; manages call-stack file |
+| `programs/.dotfiles/files/dotfiles` | `#!/bin/sh` launcher — picks newest `bash` (auto-upgrading 3.2 -> 5), exports `BASH_ENV`, executes target directly, cleans up & flushes leftovers at root |
+| `.src/lib/error_handling/_run_@.sh` | Pure POSIX strict mode (`set -eu`) + `_run_loose` / `_run_strict`; loads `_run_bash.sh` when `$BASH_VERSION` is set |
+| `.src/lib/error_handling/_run_bash.sh` | Tiny Bash enhancement adapter (`set -Eo pipefail`, `# shellcheck shell=bash`) |
+| `.src/lib/error_handling/_trap_@.sh` | Pure POSIX `INT`/`HUP` traps, real-PID detection, and "children append, root prints" formatter; loads `_trap_bash.sh` when `$BASH_VERSION` is set |
+| `.src/lib/error_handling/_trap_bash.sh` | Tiny Bash enhancement adapter (`ERR` trap, `BASH_SOURCE`/`BASH_LINENO` stack walker, Bash 4+ `EXIT` trap + `exit()` override, `# shellcheck shell=bash`) |
+| `.src/lib/error_handling/_throw.sh` | Pure POSIX manual error throwing (`_throw 1 "message"`) |
+| `.src/lib/infra/_source.sh` | Pure POSIX wrapper for standalone scripts; forwards caller vars in via `(POSIXLY_CORRECT=1; set)` + `export -p`, appends caller frames on crash, applies `_export` mutations on exit 0 |
+| `.src/lib/infra/_export.sh` | Pure POSIX helper that sets a variable locally via single-quoted `eval` and writes `_export name value` back to the `_source` caller via `_DOTFILES_CALLER_OUT_FILE` |
 
 ## Shared state
 
 | Name | Type | Purpose |
 |------|------|---------|
-| `_trap_stack_position` | exported var | Depth counter, incremented on each new process |
-| `_TRAP_ERROR_FILE` | exported file path | Raw call-stack data (`position\|info` lines) |
-| `_TRAP_ERROR_FILE.printed` | flag file | Cross-process dedup — once printed, others skip |
-| `_trap_err_handled` | per-process var | Prevents re-entry after `_source` wrapper handles |
-| `_trap_exit_intentional` | per-process var | Distinguishes explicit `exit N` from `set -e` failure |
-| `_DOTFILES_SCRIPT` | exported var | Current script path (for traps when `$0` is bash) |
-| `_throw_error_message` | per-process var | Custom message from `_throw`, overrides default `[UNCAUGHT ERROR]` |
+| `_DOTFILES_ROOT_PID` | exported var | PID of the root `bash` process (set on root startup) |
+| `_TRAP_ERROR_FILE` | exported file path | Raw stack frames (`pid\|exit code N at script:line`), oldest/deepest first |
+| `${_TRAP_ERROR_FILE}.msg` | companion file | Custom error message from `_throw`, overrides `[UNCAUGHT ERROR]` across processes |
+| `_trap_err_handled` | per-process var | Guards against double-handling `ERR` within a single process |
+| `_trap_suppress_source_return` | per-process var | Suppresses duplicate `ERR` at `return "$_src_exit"` when `_source` already handled a failure |
+| `_trap_exit_intentional` | per-process var | On Bash 4+, distinguishes explicit `exit N` from `set -u` failures in `EXIT` trap |
+| `_throw_error_message` | per-process var | Raw message from `_throw`, persisted to `${_TRAP_ERROR_FILE}.msg` when `_trap_err` fires |
+| `_DOTFILES_BASELINE_VARS` | per-process var | Space-separated snapshot of baseline `(POSIXLY_CORRECT=1; set)` variable names captured via `_source_init_baseline_vars` before sourcing `_DOTFILES_CALLER_OUT_FILE` |
+| `_DOTFILES_CALLER_VARS_FILE` | per-call exported var | Single `mktemp` transport file path passed from `_source` to child (input caller vars in; `_export` `name=value` mutations out), moved & unset in `.dotfiles_env.sh` |
+| `_DOTFILES_CALLER_OUT_FILE` | per-process unexported var | Holds `_DOTFILES_CALLER_VARS_FILE` inside a `_source` child after loading & deleting the input file, keeping plain child scripts isolated and letting `_export` write back up |
+
+## Runtime selection & progressive enhancement
+
+`programs/.dotfiles/files/dotfiles` searches for the newest installed `bash`:
+1. `/opt/homebrew/bin/bash`
+2. `/usr/local/bin/bash`
+3. `command -v bash`
+4. `/bin/bash`
+
+Because `.shellcheckrc` defaults to `shell=sh`, the core runtime stays 100% POSIX `sh` and loads only two tiny `# shellcheck shell=bash` enhancement adapters (`_run_bash.sh`, `_trap_bash.sh`) when `$BASH_VERSION` is set:
+- **POSIX `sh` fallback (`dash`/`ash`):** Uses `set -eu`, `INT`/`HUP` traps, real-PID detection via `sh -c 'ps -o ppid= -p "$PPID"'`, `_source` via `(POSIXLY_CORRECT=1; set)`, and `_export`.
+- **Stock macOS (Bash 3.2):** Progressively enables `set -Eo pipefail`, `ERR` trap, and `BASH_SOURCE`/`BASH_LINENO` stack traces (top-level & call-site lines exact; dot-sourced function bodies report function definition line). Skips global `EXIT` trap to avoid Bash 3.2's `set -u` + `EXIT` exit-0 bug (`set -u` exits `1` cleanly with Bash stderr).
+- **Ubuntu / macOS + Homebrew (Bash 4+/5+):** Automatically upgrades to exact inside-function line numbers and enables the `EXIT` trap + `exit()` override so `set -u` unbound variables also format into `[UNCAUGHT ERROR]`.
 
 ## Call-stack file format
 
-Each line is raw data, no formatting:
+Each line is tagged with the pushing shell's `$$` so `$()` subshells (which share `$$` with their parent) never cause duplicate caller frames in root:
 
 ```
-position|info
+pid|exit code N at /path/to/script.sh:line
 ```
 
-- `_source` wrapper pushes: `1|/path/to/parent.sh:42` (caller info)
-- `_trap_err` pushes: `2|exit code 127 at /path/to/child.sh:5` (failure point)
-
-The formatter (`_print_call_stack`) reverses the file (deepest first), then prefixes each line with `error stack ` and appends `|@| exit code N`.
+- `_trap_err` appends the failing process's frames (deepest first).
+- `_source` appends the parent caller's frames only if `$_TRAP_ERROR_FILE` became non-empty during the child run.
+- `_print_call_stack` (run only at root) strips `pid|`, counts down `|k| ... |1|`, adds header (`[ERROR] ...` or `[UNCAUGHT ERROR]`) and `|@| exit code N`, then truncates `$_TRAP_ERROR_FILE`.
 
 ## Lifecycle
 
 ```mermaid
 flowchart TD
-    Start([User runs script.sh]) --> Shebang["#!/usr/bin/env dotfiles"]
-    Shebang --> Interp[dotfiles interpreter]
-    Interp --> SetEnv["export DOTFILES_ENV_FILE<br/>export BASH_ENV<br/>set _DOTFILES_SCRIPT"]
-    SetEnv --> SourceEnv[". $DOTFILES_ENV_FILE"]
-    SourceEnv --> RunSh["_run_@.sh: set -eu, set -E, pipefail"]
-    RunSh --> TrapSh["_trap_@.sh: register ERR/EXIT/INT/HUP traps"]
-    TrapSh --> Other[other libs sourced]
-    Other --> RunScript[". $_script $@"]
-    RunScript --> ScriptBody[script body executes]
+    Start(["User runs script.sh"]) --> Shebang["#!/usr/bin/env dotfiles"]
+    Shebang --> Interp["dotfiles launcher (#!/bin/sh)"]
+    Interp --> PickBash["Pick newest bash (Homebrew -> PATH -> /bin/bash)"]
+    PickBash --> IsRoot{"_TRAP_ERROR_FILE set?"}
+    IsRoot -->|no| InitRoot["Create _TRAP_ERROR_FILE<br/>Register root cleanup trap<br/>Export BASH_ENV"]
+    IsRoot -->|yes| ExecChild["exec bash script.sh"]
+    InitRoot --> RunRoot["bash executes script.sh directly<br/>(BASH_ENV sources .dotfiles_env.sh)"]
+    RunRoot --> Flush["On exit: flush leftover frames if any<br/>Remove _TRAP_ERROR_FILE & .msg"]
 ```
 
-## Error path: `_source`d call (inline, error cascades to caller)
+## Error path: "children append, root prints"
 
 ```mermaid
 sequenceDiagram
-    participant Caller as caller.sh (pos 1)
-    participant Wrapper as _confirm wrapper
-    participant Child as _confirm.sh (pos 2)
+    participant Root as parent.sh (root)
+    participant Wrap as _source wrapper
+    participant Child as child.sh (subprocess)
     participant File as _TRAP_ERROR_FILE
     participant Out as stderr
 
-    Caller->>Wrapper: _confirm "..." "n"
-    Wrapper->>File: rm .printed
-    Wrapper->>File: append "1|caller.sh:LINE"
-    Wrapper->>Wrapper: record _stack_lines_after_push
-    Wrapper->>Child: exec subprocess
-    Child->>Child: read fails (/dev/tty)
-    Child->>File: _trap_err appends "2|exit code 1 at _confirm.sh:17"
-    Child-->>Wrapper: exit 1
-    Wrapper->>Wrapper: file grew? yes → real error
-    Wrapper->>Out: _print_call_stack (touches .printed)
-    Wrapper->>File: pop (truncate to lines_before)
-    Wrapper->>Caller: _trap_err_handled=1, return 1
-    Caller->>Caller: set -e triggers ERR
-    Caller->>Caller: _trap_err sees handled>0, returns
-    Caller-->>Out: (no double print)
+    Root->>Wrap: _confirm / child
+    Wrap->>Child: _DOTFILES_CALLER_VARS_FILE=... child.sh
+    Child->>Child: command fails (set -Eeuo pipefail)
+    Child->>File: _trap_err appends "child_pid|exit code 1 at child.sh:17"
+    Note over Child: not root -> does not print
+    Child-->>Wrap: exit 1
+    Wrap->>File: non-empty -> append "root_pid|exit code 1 at parent.sh:42"
+    Wrap->>Wrap: set _trap_suppress_source_return=1
+    Wrap->>Out: is root -> _print_call_stack + truncate file
+    Wrap-->>Root: return 1
+    Root->>Root: set -e triggers ERR (BASH_COMMAND == return "$_src_exit")
+    Root->>Root: _trap_err suppresses duplicate print -> exit 1
 ```
 
-## Error path: `_source`d call inside `if` (parent doesn't error)
+## Intentional non-zero exit vs real crash
+
+- **Explicit `exit N` / `return N`** (`_confirm` answering "n", `_is_macos` returning `121`, `_is_ubuntu` returning `122`):
+  - `ERR` trap **never** fires on explicit `exit N` or `return N`, so `$_TRAP_ERROR_FILE` stays empty.
+  - `_source` sees `$_src_exit != 0` with an empty `$_TRAP_ERROR_FILE` -> skips stack append and returns `N` silently.
+  - `if _confirm ...; then` takes the `else` branch with zero stderr noise.
+- **Real crash inside child** (`/dev/tty` missing, syntax/command error, `_throw`):
+  - `ERR` fires inside child -> appends frame to `$_TRAP_ERROR_FILE` -> non-empty at `_source` boundary -> prints full stack even if called inside `if`.
+
+## Caller-scope variables (`_DOTFILES_CALLER_VARS_FILE` & `_export`)
 
 ```mermaid
 sequenceDiagram
     participant Caller as caller.sh
-    participant Wrapper as _confirm wrapper
-    participant Child as _confirm.sh
+    participant Wrap as _source wrapper
+    participant Env as .dotfiles_env.sh
+    participant Child as _prompt_and_confirm.sh
 
-    Caller->>Wrapper: if _confirm "..." "n"; then
-    Wrapper->>Wrapper: rm .printed (fresh state)
-    Wrapper->>Child: exec
-    Child->>Child: error
-    Child-->>Wrapper: exit 1
-    Wrapper->>Wrapper: file grew, real error → print
-    Wrapper-->>Caller: return 1
-    Caller->>Caller: if consumes exit code (no ERR fires)
-    Caller->>Caller: continues script
+    Caller->>Wrap: _prompt_and_confirm "Name:" _user_name
+    Note over Wrap: Single-pass (POSIXLY_CORRECT=1; export -p; set) | awk<br/>filters out baseline + exported vars into mktemp _DOTFILES_CALLER_VARS_FILE
+    Wrap->>Env: launch child with _DOTFILES_CALLER_VARS_FILE
+    Env->>Child: snapshots _DOTFILES_BASELINE_VARS, moves path to _DOTFILES_CALLER_OUT_FILE,<br/>unsets _DOTFILES_CALLER_VARS_FILE, sources (if non-empty) & deletes input file
+    Child->>Child: reads _user_name (and any caller var) directly
+    Child->>Wrap: _export sets var locally and appends single-quoted name=value to _DOTFILES_CALLER_OUT_FILE
+    Child-->>Wrap: exit 0
+    Wrap->>Caller: sources _DOTFILES_CALLER_VARS_FILE (if non-empty) and deletes temp file
 ```
 
-## Intentional exit: `_confirm` answering "no"
-
-```mermaid
-sequenceDiagram
-    participant Caller as caller.sh
-    participant Wrapper as _confirm wrapper
-    participant Child as _confirm.sh
-    participant File as _TRAP_ERROR_FILE
-    participant Out as stderr
-
-    Caller->>Wrapper: if _confirm "..." "n"; then
-    Wrapper->>File: append "1|caller.sh:LINE"
-    Wrapper->>Wrapper: record _stack_lines_after_push
-    Wrapper->>Child: exec
-    Child->>Child: read user input "n"
-    Child->>Child: exit 1 (overridden exit() sets _trap_exit_intentional=1)
-    Child->>Child: EXIT trap → _trap_exit checks flag → skips _trap_err
-    Note over Child,File: NO entry pushed
-    Child-->>Wrapper: exit 1
-    Wrapper->>Wrapper: file did NOT grow → intentional, skip print
-    Wrapper->>File: pop (truncate)
-    Wrapper-->>Caller: return 1
-    Note over Out: silent — no [UNCAUGHT ERROR]
-    Caller->>Caller: if consumes exit code, takes else branch
-```
-
-## Error path: plain subprocess (BASH_ENV cascade)
-
-```mermaid
-sequenceDiagram
-    participant Parent as parent.sh (pos 1)
-    participant Sub as $() subshell
-    participant Child as child.sh (pos 2, plain)
-    participant File as _TRAP_ERROR_FILE
-    participant Out as stderr
-
-    Parent->>Sub: var="$(child.sh)"
-    Sub->>Child: exec (BASH_ENV sources env)
-    Child->>Child: command fails
-    Child->>File: _trap_err appends "2|exit code 127 at child.sh:5"
-    Child->>Child: not root, .printed not set
-    Child-->>Sub: exit 127
-    Sub-->>Parent: var=$() returned non-zero
-    Parent->>Parent: set -e triggers ERR
-    Parent->>File: _trap_err appends "1|exit code 127 at parent.sh:N"
-    Parent->>Out: _print_call_stack (touches .printed)
-    Parent-->>Out: full stack (deepest first)
-```
-
-## Decision tree inside `_trap_err`
-
-```mermaid
-flowchart TD
-    Start([_trap_err fired]) --> Handled{_trap_err_handled<br/>> 0?}
-    Handled -->|yes| Return[return early]
-    Handled -->|no| Increment[increment flag]
-    Increment --> Push[append 'pos|exit code N at script:line'<br/>to _TRAP_ERROR_FILE]
-    Push --> CheckRoot{position == 1?}
-    CheckRoot -->|no| Exit[exit with code]
-    CheckRoot -->|yes| CheckPrinted{.printed<br/>exists?}
-    CheckPrinted -->|yes| Exit
-    CheckPrinted -->|no| Print[touch .printed<br/>_print_call_stack]
-    Print --> Exit
-```
-
-## Decision tree inside `_source` wrapper
-
-```mermaid
-flowchart TD
-    Start([wrapper called]) --> Clear["rm -f .printed<br/>(allow fresh state)"]
-    Clear --> Caller["compute caller_info<br/>(via 'caller 0' or fallback to $0)"]
-    Caller --> Push["append 'position|caller_info'<br/>to _TRAP_ERROR_FILE"]
-    Push --> Record["record _stack_lines_after_push"]
-    Record --> Exec[exec target script]
-    Exec --> Result{success?}
-    Result -->|yes| PopOk[pop our entry]
-    PopOk --> Done[return]
-    Result -->|no| LinesGrew{file grew<br/>after run?}
-    LinesGrew -->|no| PopErr[pop our entry]
-    LinesGrew -->|yes| CheckPrinted{.printed exists?}
-    CheckPrinted -->|no| PrintIt[touch .printed<br/>_print_call_stack]
-    CheckPrinted -->|yes| PopErr
-    PrintIt --> PopErr
-    PopErr --> Flag[_trap_err_handled=1]
-    Flag --> ReturnErr[return exit code]
-```
-
-## How intentional `exit N` is detected
-
-The `exit` builtin is overridden:
-
-```sh
-exit() { _trap_exit_intentional=1; builtin exit "$@"; }
-```
-
-Two layers of detection:
-
-**Inside the child process (in-process):**
-- **Explicit `exit N`** → goes through the function → `_trap_exit_intentional=1` → EXIT trap skips `_trap_err` → no entry pushed
-- **`set -e` failure** → shell exits internally without calling `exit` → flag stays 0 → ERR trap calls `_trap_err` → pushes entry
-
-**At the `_source` wrapper boundary (cross-process):**
-- After child returns non-zero, wrapper compares file line count before vs after the child ran
-- **File grew** → child pushed an error entry → real error → print
-- **File didn't grow** → child exited intentionally → silent (no `[UNCAUGHT ERROR]`)
-
-This is what makes `if _confirm "..." "n"` answering "no" work without showing an error.
-
-## Why this design
-
-| Concern | Solution |
-|---------|----------|
-| Single source of truth for formatting | `_print_call_stack` is the only formatter |
-| Raw data in file (no pre-formatting) | File stores `pos\|info`, formatter adds `error stack ` prefix and `|@|` |
-| Cross-process dedup | `.printed` flag file (touched once, checked everywhere) |
-| Stack semantics (push/pop) | `_source` wrapper truncates back to recorded line count |
-| Independent errors print | Wrapper clears `.printed` at entry — fresh state per call |
-| Root catches plain subprocess errors | `_trap_err` writes its entry; root reads accumulated file |
-| Intentional `exit N` doesn't print | File-growth check at the wrapper boundary |
-| Deepest entry first in output | Reverse file (`tail -r` or `tac`) before formatting |
-
-## Known limitations
-
-- **`var="$(_source_d_func)"`**: wrapper runs in `$()` subshell, sets `_trap_err_handled=1` in subshell scope only. Parent's `set -e` triggers ERR in parent (flag still 0 there). However, `.printed` was touched by the wrapper, so parent's `_trap_err` sees it and skips — no double-print.
-- **Pure POSIX sh**: `ERR` trap is bash/ksh only. Falls back to `EXIT` trap for error detection (line numbers may be less precise).
-- **`builtin` keyword**: bash-only. Pure sh can't override `exit` cleanly, so the `set -e` vs explicit-exit distinction degrades.
-- **`BASH_ENV` is bash-specific**: plain subprocess scripts (no shebang) only get error handling under bash. Switching to POSIX `ENV` would require all scripts to use `#!/usr/bin/env dotfiles` explicitly.
+- **Read access (caller → child):** `.dotfiles_env.sh` calls `_source_init_baseline_vars` to snapshot baseline variable names from `(POSIXLY_CORRECT=1; set)` into `_DOTFILES_BASELINE_VARS` (space-separated for BSD `awk` compatibility) before loading `_DOTFILES_CALLER_OUT_FILE` or running the script. Before executing any `_source` child, `_source_prepare_caller_vars_file` runs a single-pass `(POSIXLY_CORRECT=1; export -p; printf '__DOTFILES_SET_SEP__\n'; set) | awk` into a `mktemp` file (`_DOTFILES_CALLER_VARS_FILE`), excluding baseline vars, already-exported vars, and internal runtime vars while preserving multiline values, quotes, integers, readonly user vars, and Bash arrays. In `.dotfiles_env.sh`, the path is moved into the unexported `_DOTFILES_CALLER_OUT_FILE`, `_DOTFILES_CALLER_VARS_FILE` is unset (so plain non-`_source` sub-scripts cannot hijack the transport), and the input file is sourced if non-empty and deleted immediately. Because `_DOTFILES_BASELINE_VARS` is captured *before* sourcing those caller vars, caller variables propagate naturally down nested `_source` chains without needing to pass variable names as arguments, while `IFS` and internal runtime vars stay isolated.
+- **Write access (child → caller):** Helpers that mutate caller variables call `_export <name> <value>`, which validates the identifier, single-quotes the value using pure POSIX parameter expansion, sets `<name>` locally via `eval`, and—when inside a `_source` child (`_DOTFILES_CALLER_OUT_FILE` is non-empty)—appends `name=quoted_value` to `_DOTFILES_CALLER_OUT_FILE` (reusing the same single transport file path for both directions).
+- On non-zero exit, `_DOTFILES_CALLER_VARS_FILE` is deleted without applying partial assignments.

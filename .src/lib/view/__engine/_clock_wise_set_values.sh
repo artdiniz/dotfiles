@@ -23,8 +23,6 @@ _clock_wise_set_values() {
 	[ "$_cwsv_count" -ge 3 ] && _cwsv_v3="$3"
 	[ "$_cwsv_count" -ge 4 ] && _cwsv_v4="$4"
 
-	errr
-
 	if [ "$_cwsv_count" -eq 0 ]; then
 		return 0
 	fi

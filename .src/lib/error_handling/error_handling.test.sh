@@ -1,0 +1,1242 @@
+#!/usr/bin/env bash
+# shellcheck shell=bash
+# shellcheck disable=SC2016
+set -u
+
+_TEST_SELF_DIR="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+_REPO_ROOT="$(CDPATH='' cd -- "$_TEST_SELF_DIR/../../.." && pwd)"
+_DOTFILES_BIN="$_REPO_ROOT/programs/.dotfiles/files/dotfiles"
+export PATH="$_REPO_ROOT/programs/.dotfiles/files:$PATH"
+
+_TEST_DIR="$(mktemp -d /tmp/_dotfiles_err_test_XXXXXX)"
+trap 'rm -rf "$_TEST_DIR"' EXIT
+
+_count_tmp_runtime_files() {
+	local _count=0 _f _nullglob_was_set=0
+	shopt -q nullglob && _nullglob_was_set=1
+	shopt -s nullglob
+	for _f in /tmp/_trap_err_* /tmp/_dotfiles_cv_*; do
+		[ -e "$_f" ] && _count=$((_count + 1))
+	done
+	[ "$_nullglob_was_set" -eq 0 ] && shopt -u nullglob
+	printf '%s' "$_count"
+}
+
+_PRE_TMP_RUNTIME_COUNT="$(_count_tmp_runtime_files)"
+
+_PASS_COUNT=0
+_FAIL_COUNT=0
+_LAST_RC=0
+_LAST_OUT=""
+_LAST_ERR=""
+_TEST_ERRORS=""
+
+_write_script() {
+	local _path="$_TEST_DIR/$1" _body="$2"
+	mkdir -p "$(dirname -- "$_path")"
+	printf '#!/usr/bin/env dotfiles\n%s\n' "$_body" > "$_path"
+	chmod +x "$_path"
+}
+
+_write_raw_script() {
+	local _path="$_TEST_DIR/$1" _body="$2"
+	mkdir -p "$(dirname -- "$_path")"
+	printf '%s\n' "$_body" > "$_path"
+	chmod +x "$_path"
+}
+
+_run_clean() {
+	local _out_f="$_TEST_DIR/_last.out"
+	local _err_f="$_TEST_DIR/_last.err"
+	_LAST_RC=0
+	_LAST_OUT=""
+	_LAST_ERR=""
+	env -u _TRAP_ERROR_FILE \
+		-u _DOTFILES_ROOT_PID \
+		-u _DOTFILES_IS_ROOT_PROCESS \
+		-u BASH_ENV \
+		-u DOTFILES_ENV_FILE \
+		-u _DOTFILES_CALLER_VARS_FILE \
+		-u _DOTFILES_STRICT_MODE \
+		"$@" >"$_out_f" 2>"$_err_f" </dev/null || _LAST_RC=$?
+	IFS='' read -r -d '' _LAST_OUT < "$_out_f" || true
+	IFS='' read -r -d '' _LAST_ERR < "$_err_f" || true
+}
+
+_run_dotfiles() {
+	_run_clean "$_DOTFILES_BIN" "$@"
+}
+
+_run_dotfiles_stdin() {
+	local _stdin_text="$1"
+	shift
+	local _in_f="$_TEST_DIR/_last.in"
+	local _out_f="$_TEST_DIR/_last.out"
+	local _err_f="$_TEST_DIR/_last.err"
+	printf '%s' "$_stdin_text" > "$_in_f"
+	_LAST_RC=0
+	_LAST_OUT=""
+	_LAST_ERR=""
+	env -u _TRAP_ERROR_FILE \
+		-u _DOTFILES_ROOT_PID \
+		-u _DOTFILES_IS_ROOT_PROCESS \
+		-u BASH_ENV \
+		-u DOTFILES_ENV_FILE \
+		-u _DOTFILES_CALLER_VARS_FILE \
+		-u _DOTFILES_STRICT_MODE \
+		"$_DOTFILES_BIN" "$@" >"$_out_f" 2>"$_err_f" <"$_in_f" || _LAST_RC=$?
+	IFS='' read -r -d '' _LAST_OUT < "$_out_f" || true
+	IFS='' read -r -d '' _LAST_ERR < "$_err_f" || true
+}
+
+_run_dotfiles_pty() {
+	local _script="$1"
+	shift
+	local _out_f="$_TEST_DIR/_last.out"
+	local _err_f="$_TEST_DIR/_last.err"
+	_LAST_RC=0
+	_LAST_OUT=""
+	_LAST_ERR=""
+	_LAST_RC="$(python3 - "$_DOTFILES_BIN" "$_script" "$_out_f" "$_err_f" "$@" <<-'PYEOF'
+import fcntl, os, pty, select, subprocess, sys, termios, time
+
+dotfiles_bin, script, out_f, err_f = sys.argv[1:5]
+args = sys.argv[5:]
+pairs = [(args[i].encode(), args[i + 1].encode()) for i in range(0, len(args), 2)]
+
+env = os.environ.copy()
+for k in (
+    "_TRAP_ERROR_FILE",
+    "_DOTFILES_ROOT_PID",
+    "_DOTFILES_IS_ROOT_PROCESS",
+    "BASH_ENV",
+    "DOTFILES_ENV_FILE",
+    "_DOTFILES_CALLER_VARS_FILE",
+    "_DOTFILES_STRICT_MODE",
+):
+    env.pop(k, None)
+
+master, slave = pty.openpty()
+
+def setup_ctty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+p = subprocess.Popen(
+    [dotfiles_bin, script],
+    stdin=slave,
+    stdout=slave,
+    stderr=subprocess.PIPE,
+    env=env,
+    preexec_fn=setup_ctty,
+    close_fds=True,
+)
+os.close(slave)
+
+out_buf = b""
+err_buf = b""
+scan_pos = 0
+step = 0
+deadline = time.time() + 4.0
+open_fds = [master, p.stderr]
+
+while open_fds and time.time() < deadline:
+    r, _, _ = select.select(open_fds, [], [], 0.05)
+    if not r:
+        if p.poll() is not None and master in open_fds:
+            # Allow one quick non-blocking drain after child exit
+            r2, _, _ = select.select(open_fds, [], [], 0.02)
+            if not r2:
+                break
+            r = r2
+        else:
+            continue
+    for fd in list(r):
+        try:
+            chunk = os.read(fd, 4096) if fd == master else p.stderr.read1(4096)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            open_fds.remove(fd)
+            continue
+        if fd == master:
+            out_buf += chunk
+            while step < len(pairs):
+                exp_b, send_b = pairs[step]
+                idx = out_buf.find(exp_b, scan_pos)
+                if idx == -1:
+                    break
+                os.write(master, send_b)
+                scan_pos = idx + len(exp_b)
+                step += 1
+        else:
+            err_buf += chunk
+
+try:
+    os.close(master)
+except OSError:
+    pass
+
+if p.poll() is None:
+    p.kill()
+rc = p.wait()
+err_buf += p.stderr.read()
+
+with open(out_f, "wb") as f:
+    f.write(out_buf)
+with open(err_f, "wb") as f:
+    f.write(err_buf)
+sys.stdout.write(str(rc))
+PYEOF
+)"
+	IFS='' read -r -d '' _LAST_OUT < "$_out_f" || true
+	IFS='' read -r -d '' _LAST_ERR < "$_err_f" || true
+}
+
+_run_dotfiles_no_tty() {
+	if command -v setsid >/dev/null 2>&1; then
+		_run_clean setsid "$_DOTFILES_BIN" "$@"
+	elif command -v perl >/dev/null 2>&1; then
+		_run_clean perl -MPOSIX=setsid -e 'setsid(); exec @ARGV' -- "$_DOTFILES_BIN" "$@"
+	elif command -v python3 >/dev/null 2>&1; then
+		_run_clean python3 -c 'import os, sys; os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$_DOTFILES_BIN" "$@"
+	else
+		_add_err "No setsid, perl, or python3 available to detach /dev/tty"
+		return 1
+	fi
+}
+
+_add_err() {
+	_TEST_ERRORS="${_TEST_ERRORS}    - $1"$'\n'
+}
+
+_count_substr() {
+	local _haystack="$1" _needle="$2" _count=0
+	while [[ "$_haystack" == *"$_needle"* ]]; do
+		_count=$((_count + 1))
+		_haystack="${_haystack#*"$_needle"}"
+	done
+	printf '%s' "$_count"
+}
+
+_assert_rc() {
+	local _expected="$1"
+	if [ "$_LAST_RC" -ne "$_expected" ]; then
+		_add_err "expected rc=$_expected, got rc=$_LAST_RC"
+	fi
+}
+
+_assert_rc_nonzero() {
+	if [ "$_LAST_RC" -eq 0 ]; then
+		_add_err "expected non-zero rc, got rc=0"
+	fi
+}
+
+_assert_stdout_eq() {
+	local _expected="$1"
+	if [ "$_LAST_OUT" != "$_expected" ]; then
+		_add_err "expected stdout=[$_expected], got stdout=[$_LAST_OUT]"
+	fi
+}
+
+_assert_stdout_contains() {
+	local _substr="$1"
+	if [[ "$_LAST_OUT" != *"$_substr"* ]]; then
+		_add_err "expected stdout to contain [$_substr], got stdout=[$_LAST_OUT]"
+	fi
+}
+
+_assert_stderr_empty() {
+	if [ -n "$_LAST_ERR" ]; then
+		_add_err "expected empty stderr, got stderr=[$_LAST_ERR]"
+	fi
+}
+
+_assert_stderr_contains() {
+	local _substr="$1"
+	if [[ "$_LAST_ERR" != *"$_substr"* ]]; then
+		_add_err "expected stderr to contain [$_substr], got stderr=[$_LAST_ERR]"
+	fi
+}
+
+_assert_stderr_not_contains() {
+	local _substr="$1"
+	if [[ "$_LAST_ERR" == *"$_substr"* ]]; then
+		_add_err "expected stderr NOT to contain [$_substr], got stderr=[$_LAST_ERR]"
+	fi
+}
+
+_assert_stderr_count() {
+	local _substr="$1" _expected="$2" _actual
+	_actual="$(_count_substr "$_LAST_ERR" "$_substr")"
+	if [ "$_actual" -ne "$_expected" ]; then
+		_add_err "expected $_expected occurrence(s) of [$_substr] in stderr, got $_actual; stderr=[$_LAST_ERR]"
+	fi
+}
+
+_assert_no_launcher_frame() {
+	_assert_stderr_not_contains "programs/.dotfiles/files/dotfiles:"
+}
+
+_run_test() {
+	local _title="$1" _fn="$2"
+	_TEST_ERRORS=""
+	"$_fn"
+	if [ -z "$_TEST_ERRORS" ]; then
+		_PASS_COUNT=$((_PASS_COUNT + 1))
+		printf '\033[32mPASS\033[0m %s\n' "$_title"
+	else
+		_FAIL_COUNT=$((_FAIL_COUNT + 1))
+		printf '\033[31mFAIL\033[0m %s\n%s' "$_title" "$_TEST_ERRORS"
+	fi
+}
+
+# Detect which Bash major version dotfiles resolves to
+_write_script "_probe_bash.sh" 'printf "%s" "${BASH_VERSINFO[0]:-0}"'
+_run_dotfiles "$_TEST_DIR/_probe_bash.sh"
+_ACTIVE_BASH_MAJOR="${_LAST_OUT:-0}"
+
+# =============================================================================
+# 1. Top-level failures
+# =============================================================================
+
+test_top_level_false() {
+	local _s="$_TEST_DIR/t1_false.sh"
+	_write_script "t1_false.sh" "false"
+	_run_dotfiles "$_s"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_s}:2"
+	_assert_stderr_contains "error stack |@| exit code 1"
+	_assert_no_launcher_frame
+}
+
+test_command_not_found() {
+	local _s="$_TEST_DIR/t1_cnf.sh"
+	_write_script "t1_cnf.sh" "nonexistent_dotfiles_cmd_xyz"
+	_run_dotfiles "$_s"
+	_assert_rc 127
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 127 at ${_s}:2"
+	_assert_stderr_contains "error stack |@| exit code 127"
+	_assert_no_launcher_frame
+}
+
+test_pipefail() {
+	local _s="$_TEST_DIR/t1_pipe.sh"
+	_write_script "t1_pipe.sh" "false | cat"
+	_run_dotfiles "$_s"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_s}:2"
+	_assert_no_launcher_frame
+}
+
+test_nonzero_command_code() {
+	local _s="$_TEST_DIR/t1_exit7.sh"
+	_write_script "t1_exit7.sh" "sh -c 'exit 7'"
+	_run_dotfiles "$_s"
+	_assert_rc 7
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 7 at ${_s}:2"
+	_assert_stderr_contains "error stack |@| exit code 7"
+}
+
+test_nonzero_subshell_code() {
+	local _s="$_TEST_DIR/t1_subshell.sh"
+	_write_script "t1_subshell.sh" "(exit 7)
+echo AFTER_SUBSHELL"
+	_run_dotfiles "$_s"
+	_assert_rc 7
+	_assert_stdout_eq ""
+	if [ "$_ACTIVE_BASH_MAJOR" -ge 4 ]; then
+		_assert_stderr_count "[UNCAUGHT ERROR]" 1
+		_assert_stderr_contains "error stack |@| exit code 7"
+	fi
+}
+
+# =============================================================================
+# 2. Syntax errors
+# =============================================================================
+
+test_syntax_error_root() {
+	local _s="$_TEST_DIR/t2_syn_root.sh"
+	_write_script "t2_syn_root.sh" "if then fi"
+	_run_dotfiles "$_s"
+	_assert_rc 2
+	_assert_stderr_contains "syntax error"
+	_assert_no_launcher_frame
+}
+
+test_syntax_error_sourced_child() {
+	local _c="$_TEST_DIR/t2_syn_child.sh"
+	local _m="$_TEST_DIR/t2_syn_caller.sh"
+	_write_script "t2_syn_child.sh" "if then fi"
+	_write_script "t2_syn_caller.sh" "_source '$_c'
+t2_syn_child"
+	_run_dotfiles "$_m"
+	_assert_rc 2
+	_assert_stderr_contains "syntax error"
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 2 at ${_m}:3"
+}
+
+test_syntax_error_dot_sourced_helper() {
+	local _h="$_TEST_DIR/t2_syn_helper.sh"
+	local _m="$_TEST_DIR/t2_syn_dot_caller.sh"
+	_write_raw_script "t2_syn_helper.sh" "if then fi"
+	_write_script "t2_syn_dot_caller.sh" ". '$_h'
+echo AFTER_DOT"
+	_run_dotfiles "$_m"
+	_assert_rc 2
+	_assert_stdout_eq ""
+	_assert_stderr_contains "syntax error"
+	_assert_stderr_contains "t2_syn_helper.sh"
+}
+
+# =============================================================================
+# 3. Unbound variables (set -u)
+# =============================================================================
+
+test_unbound_var_root() {
+	local _s="$_TEST_DIR/t3_unbound_root.sh"
+	_write_script "t3_unbound_root.sh" 'echo "$DOTFILES_TEST_UNBOUND_VAR"'
+	_run_dotfiles "$_s"
+	_assert_rc 1
+	_assert_stderr_contains "unbound variable"
+	if [ "$_ACTIVE_BASH_MAJOR" -ge 4 ]; then
+		_assert_stderr_contains "[UNCAUGHT ERROR]"
+	fi
+}
+
+test_unbound_var_sourced_child() {
+	local _c="$_TEST_DIR/t3_unbound_child.sh"
+	local _m="$_TEST_DIR/t3_unbound_caller.sh"
+	_write_script "t3_unbound_child.sh" 'echo "$DOTFILES_TEST_UNBOUND_VAR"'
+	_write_script "t3_unbound_caller.sh" "_source '$_c'
+t3_unbound_child"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_contains "unbound variable"
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+# =============================================================================
+# 4. _confirm & if interactions
+# =============================================================================
+
+test_confirm_bare_no_tty() {
+	local _s="$_TEST_DIR/t4_confirm_bare.sh"
+	_write_script "t4_confirm_bare.sh" '_confirm "Proceed?" "n"'
+	_run_dotfiles_no_tty "$_s"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at $_REPO_ROOT/.src/lib/view/_confirm.sh:17"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_s}:2"
+}
+
+test_confirm_in_if_no_tty() {
+	local _s="$_TEST_DIR/t4_confirm_if.sh"
+	_write_script "t4_confirm_if.sh" 'if _confirm "Proceed?" "n"; then echo YES; else echo FALLBACK; fi'
+	_run_dotfiles_no_tty "$_s"
+	_assert_rc 0
+	_assert_stdout_contains "FALLBACK"
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at $_REPO_ROOT/.src/lib/view/_confirm.sh:17"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_s}:2"
+}
+
+test_confirm_in_if_then_later_crash() {
+	local _s="$_TEST_DIR/t4_confirm_later.sh"
+	_write_script "t4_confirm_later.sh" 'if _confirm "Proceed?" "n"; then :; fi
+false'
+	_run_dotfiles_no_tty "$_s"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 2
+	_assert_stderr_contains "${_s}:2"
+	_assert_stderr_contains "${_s}:3"
+}
+
+test_confirm_in_if_while_loop() {
+	local _s="$_TEST_DIR/t4_confirm_loop.sh"
+	_write_script "t4_confirm_loop.sh" '_i=0
+while [ "$_i" -lt 2 ]; do
+	if _confirm "Proceed?" "n"; then :; fi
+	_i=$((_i + 1))
+done'
+	_run_dotfiles_no_tty "$_s"
+	_assert_rc 0
+	_assert_stderr_count "[UNCAUGHT ERROR]" 2
+}
+
+test_intentional_exit_in_if() {
+	local _c="$_TEST_DIR/t4_int_exit.sh"
+	local _m="$_TEST_DIR/t4_int_if.sh"
+	_write_script "t4_int_exit.sh" "exit 1"
+	_write_script "t4_int_if.sh" "_source '$_c'
+if t4_int_exit; then echo THEN; else echo ELSE; fi"
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_eq $'ELSE\n'
+	_assert_stderr_empty
+}
+
+test_intentional_exit_bare() {
+	local _c="$_TEST_DIR/t4_int_exit_bare_c.sh"
+	local _m="$_TEST_DIR/t4_int_exit_bare.sh"
+	_write_script "t4_int_exit_bare_c.sh" "exit 1"
+	_write_script "t4_int_exit_bare.sh" "_source '$_c'
+t4_int_exit_bare_c"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_os_helpers_in_if() {
+	local _s="$_TEST_DIR/t4_os_helpers.sh"
+	_write_script "t4_os_helpers.sh" 'if _is_macos; then echo MAC; else echo NOT_MAC; fi
+if _is_ubuntu; then echo UBU; else echo NOT_UBU; fi'
+	_run_dotfiles "$_s"
+	_assert_rc 0
+	_assert_stderr_empty
+}
+
+test_confirm_pty_no() {
+	local _s="$_TEST_DIR/t4_confirm_pty_n.sh"
+	_write_script "t4_confirm_pty_n.sh" 'if _confirm "Proceed?" "n"; then echo RESULT=YES; else echo RESULT=NO; fi'
+	_run_dotfiles_pty "$_s" "[y/N]" $'n\n'
+	_assert_rc 0
+	_assert_stdout_contains "RESULT=NO"
+	_assert_stderr_empty
+}
+
+test_confirm_pty_yes() {
+	local _s="$_TEST_DIR/t4_confirm_pty_y.sh"
+	_write_script "t4_confirm_pty_y.sh" 'if _confirm "Proceed?" "n"; then echo RESULT=YES; else echo RESULT=NO; fi'
+	_run_dotfiles_pty "$_s" "[y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stdout_contains "RESULT=YES"
+	_assert_stderr_empty
+}
+
+test_confirm_pty_default_enter() {
+	local _s="$_TEST_DIR/t4_confirm_pty_def.sh"
+	_write_script "t4_confirm_pty_def.sh" 'if _confirm "Proceed?" "y"; then echo RESULT=YES; else echo RESULT=NO; fi'
+	_run_dotfiles_pty "$_s" "[Y/n]" $'\n'
+	_assert_rc 0
+	_assert_stdout_contains "RESULT=YES"
+	_assert_stderr_empty
+}
+
+# =============================================================================
+# 5. Nested calls, recursion, & dot-sourced helpers
+# =============================================================================
+
+test_dot_sourced_helper_error() {
+	local _h="$_TEST_DIR/t5_helper.sh"
+	local _m="$_TEST_DIR/t5_main.sh"
+	_write_raw_script "t5_helper.sh" '_helper_fail() {
+	false
+}'
+	_write_script "t5_main.sh" ". '$_h'
+_helper_fail"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_h}:"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_nested_source_chain_a_b_c() {
+	local _c="$_TEST_DIR/t5_c.sh"
+	local _b="$_TEST_DIR/t5_b.sh"
+	local _a="$_TEST_DIR/t5_a.sh"
+	_write_script "t5_c.sh" "false"
+	_write_script "t5_b.sh" "_source '$_c'
+t5_c"
+	_write_script "t5_a.sh" "_source '$_b'
+t5_b"
+	_run_dotfiles "$_a"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_b}:3"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_a}:3"
+}
+
+test_recursive_source_script() {
+	local _r="$_TEST_DIR/t5_rec_src.sh"
+	local _m="$_TEST_DIR/t5_rec_src_main.sh"
+	_write_script "t5_rec_src.sh" '_depth="$1"
+if [ "$_depth" -gt 1 ]; then
+	_source "'"$_r"'"
+	t5_rec_src $((_depth - 1))
+fi
+false'
+	_write_script "t5_rec_src_main.sh" "_source '$_r'
+t5_rec_src 3"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |4| exit code 1 at ${_r}:7"
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_r}:5"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_r}:5"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+	_assert_stderr_contains "error stack |@| exit code 1"
+}
+
+test_recursive_dot_sourced_function() {
+	local _h="$_TEST_DIR/t5_rec_fn.sh"
+	local _m="$_TEST_DIR/t5_rec_fn_main.sh"
+	_write_raw_script "t5_rec_fn.sh" '_rec_fn() {
+	local _d="$1"
+	if [ "$_d" -le 1 ]; then
+		false
+	fi
+	_rec_fn $((_d - 1))
+}'
+	_write_script "t5_rec_fn_main.sh" ". '$_h'
+_rec_fn 3"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |4| exit code 1 at ${_h}:"
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_h}:"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_h}:"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_helper_calling_source_bare() {
+	local _c="$_TEST_DIR/t5_hc_child.sh"
+	local _h="$_TEST_DIR/t5_hc_helper.sh"
+	local _m="$_TEST_DIR/t5_hc_main.sh"
+	_write_script "t5_hc_child.sh" "false"
+	_write_raw_script "t5_hc_helper.sh" "_source '$_c'
+_h_bare() {
+	# line 3
+	t5_hc_child
+}"
+	_write_script "t5_hc_main.sh" ". '$_h'
+_h_bare"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_h}:4"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_helper_calling_source_cmdsub() {
+	local _c="$_TEST_DIR/t5_hcmd_child.sh"
+	local _h="$_TEST_DIR/t5_hcmd_helper.sh"
+	local _m="$_TEST_DIR/t5_hcmd_main.sh"
+	_write_script "t5_hcmd_child.sh" "false"
+	_write_raw_script "t5_hcmd_helper.sh" "_source '$_c'
+_h_cmdsub() {
+	local _v
+	# line 4
+	_v=\"\$(t5_hcmd_child)\"
+}"
+	_write_script "t5_hcmd_main.sh" ". '$_h'
+_h_cmdsub"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_count "error stack |" 4
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_h}:5"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_helper_if_source_then_fail() {
+	local _c="$_TEST_DIR/t5_hif_child.sh"
+	local _h="$_TEST_DIR/t5_hif_helper.sh"
+	local _m="$_TEST_DIR/t5_hif_main.sh"
+	_write_script "t5_hif_child.sh" "false"
+	_write_raw_script "t5_hif_helper.sh" "_source '$_c'
+_h_if_fail() {
+	if t5_hif_child; then :; fi
+	false
+}"
+	_write_script "t5_hif_main.sh" ". '$_h'
+_h_if_fail"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 2
+}
+
+test_non_root_catches_crash_flushed_by_root() {
+	local _c="$_TEST_DIR/t5_flush_c.sh"
+	local _b="$_TEST_DIR/t5_flush_b.sh"
+	local _a="$_TEST_DIR/t5_flush_a.sh"
+	_write_script "t5_flush_c.sh" "false"
+	_write_script "t5_flush_b.sh" "_source '$_c'
+if t5_flush_c; then :; fi
+exit 0"
+	_write_script "t5_flush_a.sh" "_source '$_b'
+t5_flush_b"
+	_run_dotfiles "$_a"
+	_assert_rc 0
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_b}:3"
+	_assert_stderr_contains "error stack |@| exit code 1"
+}
+
+# =============================================================================
+# 6. Command substitutions & plain subprocesses
+# =============================================================================
+
+test_cmdsub_dotfiles_child() {
+	local _c="$_TEST_DIR/t6_df_child.sh"
+	local _m="$_TEST_DIR/t6_df_main.sh"
+	_write_script "t6_df_child.sh" "false"
+	_write_script "t6_df_main.sh" "_v=\"\$('$_c')\""
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_count "error stack |" 3
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:2"
+}
+
+test_cmdsub_plain_bash_child() {
+	local _c="$_TEST_DIR/t6_bash_child.sh"
+	local _m="$_TEST_DIR/t6_bash_main.sh"
+	_write_raw_script "t6_bash_child.sh" "#!/usr/bin/env bash
+false"
+	_write_script "t6_bash_main.sh" "_v=\"\$('$_c')\""
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:2"
+}
+
+test_cmdsub_source_child() {
+	local _c="$_TEST_DIR/t6_src_child.sh"
+	local _m="$_TEST_DIR/t6_src_main.sh"
+	_write_script "t6_src_child.sh" "false"
+	_write_script "t6_src_main.sh" "_source '$_c'
+_v=\"\$(t6_src_child)\""
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_count "error stack |" 3
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_nested_cmdsub() {
+	local _c="$_TEST_DIR/t6_nested_c.sh"
+	local _h="$_TEST_DIR/t6_nested_h.sh"
+	local _m="$_TEST_DIR/t6_nested_m.sh"
+	_write_script "t6_nested_c.sh" "false"
+	_write_raw_script "t6_nested_h.sh" "_outer_fn() {
+	local _w
+	_w=\"\$('$_c')\"
+}"
+	_write_script "t6_nested_m.sh" ". '$_h'
+_v=\"\$(_outer_fn)\""
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |3| exit code 1 at ${_c}:2"
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_h}:3"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+test_cmdsub_no_shebang_child() {
+	local _c="$_TEST_DIR/t6_noshebang_child.sh"
+	local _m="$_TEST_DIR/t6_noshebang_main.sh"
+	_write_raw_script "t6_noshebang_child.sh" "# no shebang line at all
+# line 2
+err_noshebang_cmd_xyz"
+	_write_script "t6_noshebang_main.sh" "_v=\"\$('$_c')\""
+	_run_dotfiles "$_m"
+	_assert_rc 127
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 127 at ${_c}:3"
+	_assert_stderr_contains "error stack |1| exit code 127 at ${_m}:2"
+}
+
+# =============================================================================
+# 7. _throw custom error messages
+# =============================================================================
+
+test_throw_root() {
+	local _m="$_TEST_DIR/t7_throw_root.sh"
+	_write_script "t7_throw_root.sh" '_throw 1 "Custom root boom"'
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_contains "Custom root boom"
+	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:2"
+}
+
+test_throw_child() {
+	local _c="$_TEST_DIR/t7_throw_child.sh"
+	local _m="$_TEST_DIR/t7_throw_child_m.sh"
+	_write_script "t7_throw_child.sh" '_throw 42 "Custom child boom"'
+	_write_script "t7_throw_child_m.sh" "_source '$_c'
+t7_throw_child"
+	_run_dotfiles "$_m"
+	_assert_rc 42
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_contains "Custom child boom"
+	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
+	_assert_stderr_contains "error stack |2| exit code 42 at ${_c}:2"
+	_assert_stderr_contains "error stack |1| exit code 42 at ${_m}:3"
+	_assert_stderr_contains "error stack |@| exit code 42"
+}
+
+test_throw_multiline() {
+	local _m="$_TEST_DIR/t7_throw_multi.sh"
+	_write_script "t7_throw_multi.sh" '_throw 5 "Line one
+Line two"'
+	_run_dotfiles "$_m"
+	_assert_rc 5
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_contains "Line one"
+	_assert_stderr_contains "Line two"
+	_assert_stderr_contains "error stack |@| exit code 5"
+}
+
+test_throw_in_if_no_msg_leak() {
+	local _c="$_TEST_DIR/t7_leak_c.sh"
+	local _m="$_TEST_DIR/t7_leak_m.sh"
+	_write_script "t7_leak_c.sh" '_throw 9 "Transient boom"'
+	_write_script "t7_leak_m.sh" "_source '$_c'
+if t7_leak_c; then :; fi
+false"
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "Transient boom"
+}
+
+# =============================================================================
+# 8. _export error safety, _run_loose, SIGINT, & temp cleanup
+# =============================================================================
+
+test_export_not_applied_on_crash() {
+	local _c="$_TEST_DIR/t8_exp_fail_c.sh"
+	local _m="$_TEST_DIR/t8_exp_fail_m.sh"
+	_write_script "t8_exp_fail_c.sh" '_export "$1" "mutated"
+false'
+	_write_script "t8_exp_fail_m.sh" "_source '$_c'
+_x='original'
+if t8_exp_fail_c _x; then :; fi
+printf '%s\n' \"\$_x\""
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_eq $'original\n'
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+}
+
+test_export_nested_isolation() {
+	local _in="$_TEST_DIR/t8_exp_in.sh"
+	local _out="$_TEST_DIR/t8_exp_out.sh"
+	local _m="$_TEST_DIR/t8_exp_m.sh"
+	_write_script "t8_exp_in.sh" '_export "$1" "inner"'
+	_write_script "t8_exp_out.sh" "_source '$_in'
+_in_val=''
+t8_exp_in _in_val
+_export \"\$1\" \"outer:\$_in_val\""
+	_write_script "t8_exp_m.sh" "_source '$_out'
+_out_val=''
+t8_exp_out _out_val
+printf '%s\n' \"\$_out_val\""
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_eq $'outer:inner\n'
+	_assert_stderr_empty
+}
+
+test_export_sets_variable_locally_and_in_caller() {
+	local _c="$_TEST_DIR/t8_exp_local_c.sh"
+	local _m="$_TEST_DIR/t8_exp_local_m.sh"
+	_write_script "t8_exp_local_c.sh" '_export _name "local_and_parent"
+printf "IN_CHILD=%s\n" "${_name:-unset}"'
+	_write_script "t8_exp_local_m.sh" "_source '$_c'
+t8_exp_local_c
+printf 'IN_CALLER=%s\n' \"\${_name:-unset}\"
+_export _root_var 'at_root'
+printf 'AT_ROOT=%s\n' \"\${_root_var:-unset}\""
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_eq $'IN_CHILD=local_and_parent\nIN_CALLER=local_and_parent\nAT_ROOT=at_root\n'
+	_assert_stderr_empty
+}
+
+test_export_survives_plain_child_and_propagates_to_source_child() {
+	local _leaf="$_TEST_DIR/t8_exp_leaf.sh"
+	local _plain="$_TEST_DIR/t8_exp_plain.sh"
+	local _mid="$_TEST_DIR/t8_exp_mid.sh"
+	local _root="$_TEST_DIR/t8_exp_root.sh"
+	_write_script "t8_exp_leaf.sh" 'printf "IN_LEAF=%s\n" "${_res:-unset}"'
+	_write_raw_script "t8_exp_plain.sh" '#!/usr/bin/env bash
+_export _res "from_plain"
+printf "IN_PLAIN=%s\n" "${_res:-unset}"'
+	_write_script "t8_exp_mid.sh" "_source '$_leaf'
+_export _res 'from_mid'
+'$_plain'
+printf 'MID_AFTER_PLAIN=%s\n' \"\${_res:-unset}\"
+t8_exp_leaf"
+	_write_script "t8_exp_root.sh" "_source '$_mid'
+_res='initial'
+t8_exp_mid
+printf 'IN_ROOT=%s\n' \"\${_res:-unset}\""
+	_run_dotfiles "$_root"
+	_assert_rc 0
+	_assert_stdout_eq $'IN_PLAIN=from_plain\nMID_AFTER_PLAIN=from_mid\nIN_LEAF=from_mid\nIN_ROOT=from_mid\n'
+	_assert_stderr_empty
+}
+
+test_export_special_chars_and_invalid_name() {
+	local _c="$_TEST_DIR/t8_exp_special_c.sh"
+	local _m="$_TEST_DIR/t8_exp_special_m.sh"
+	local _expected=$'line1 \x27single\x27 "double" $HOME \\back `tick`\nline2\n\n'
+	_write_script "t8_exp_special_c.sh" '_val="$1"
+_export _out "$_val"
+_export _empty ""
+[ "$_out" = "$_val" ] || exit 1
+[ -n "${_empty+x}" ] && [ -z "$_empty" ] || exit 1
+printf "CHILD_OK\n"'
+	_write_script "t8_exp_special_m.sh" "_source '$_c'
+_expected=\"\$1\"
+t8_exp_special_c \"\$_expected\"
+[ \"\$_out\" = \"\$_expected\" ] || exit 1
+[ -n \"\${_empty+x}\" ] && [ -z \"\$_empty\" ] || exit 1
+printf 'CALLER_OK\n'
+if _export '1bad' 'x' 2>/dev/null; then
+	echo 'BAD_NAME_ALLOWED'
+else
+	echo 'BAD_NAME_REJECTED'
+fi
+if _export 'a;echo pwn' 'x' 2>/dev/null; then
+	echo 'INJ_ALLOWED'
+else
+	echo 'INJ_REJECTED'
+fi"
+	_run_dotfiles "$_m" "$_expected"
+	_assert_rc 0
+	_assert_stdout_eq $'CHILD_OK\nCALLER_OK\nBAD_NAME_REJECTED\nINJ_REJECTED\n'
+	_assert_stderr_empty
+}
+
+test_run_loose_survives_errors() {
+	local _c="$_TEST_DIR/t8_loose_c.sh"
+	local _m="$_TEST_DIR/t8_loose_m.sh"
+	_write_script "t8_loose_c.sh" 'false
+echo "${UNDEF_LOOSE_VAR}" >/dev/null
+echo "SURVIVED"'
+	_write_script "t8_loose_m.sh" "_run_loose '$_c'"
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_contains "SURVIVED"
+	_assert_stderr_empty
+}
+
+test_sigint_interruption_and_hook() {
+	local _s="$_TEST_DIR/t8_sigint.sh"
+	local _pid_f="$_TEST_DIR/t8_sigint.pid"
+	local _out_f="$_TEST_DIR/t8_sigint.out"
+	local _err_f="$_TEST_DIR/t8_sigint.err"
+	_write_script "t8_sigint.sh" '_oninterrupt() {
+	echo "HOOK_RAN"
+}
+printf "%s" "$$" > "'"$_pid_f"'"
+sleep 5'
+
+	rm -f "$_pid_f"
+	if command -v perl >/dev/null 2>&1; then
+		env -u _TRAP_ERROR_FILE \
+			-u _DOTFILES_ROOT_PID \
+			-u _DOTFILES_IS_ROOT_PROCESS \
+			-u BASH_ENV \
+			-u DOTFILES_ENV_FILE \
+			-u _DOTFILES_CALLER_VARS_FILE \
+			-u _DOTFILES_STRICT_MODE \
+			perl -MPOSIX=setsid -e '$SIG{INT}="DEFAULT"; setsid(); exec @ARGV' -- "$_DOTFILES_BIN" "$_s" >"$_out_f" 2>"$_err_f" </dev/null &
+	else
+		env -u _TRAP_ERROR_FILE \
+			-u _DOTFILES_ROOT_PID \
+			-u _DOTFILES_IS_ROOT_PROCESS \
+			-u BASH_ENV \
+			-u DOTFILES_ENV_FILE \
+			-u _DOTFILES_CALLER_VARS_FILE \
+			-u _DOTFILES_STRICT_MODE \
+			python3 -c 'import os, signal, sys; signal.signal(signal.SIGINT, signal.SIG_DFL); os.setsid(); os.execvp(sys.argv[1], sys.argv[1:])' "$_DOTFILES_BIN" "$_s" >"$_out_f" 2>"$_err_f" </dev/null &
+	fi
+	local _bg_pid=$!
+
+	local _tries=0 _target_pid=""
+	while [ "$_tries" -lt 40 ]; do
+		if [ -s "$_pid_f" ]; then
+			IFS='' read -r _target_pid < "$_pid_f" || true
+			[ -n "$_target_pid" ] && break
+		fi
+		sleep 0.05 2>/dev/null || sleep 1
+		_tries=$((_tries + 1))
+	done
+
+	if [ -z "$_target_pid" ]; then
+		kill -KILL "-$_bg_pid" "$_bg_pid" 2>/dev/null || true
+		wait "$_bg_pid" 2>/dev/null || true
+		_add_err "Timed out waiting for background script pid file"
+		return 0
+	fi
+
+	kill -INT "-$_bg_pid" 2>/dev/null || kill -INT "$_target_pid" 2>/dev/null || true
+	_LAST_RC=0
+	wait "$_bg_pid" || _LAST_RC=$?
+	_LAST_OUT=""
+	_LAST_ERR=""
+	IFS='' read -r -d '' _LAST_OUT < "$_out_f" || true
+	IFS='' read -r -d '' _LAST_ERR < "$_err_f" || true
+
+	_assert_rc_nonzero
+	_assert_stdout_contains "INTERRUPTED"
+	_assert_stdout_contains "HOOK_RAN"
+}
+
+test_no_tmp_leaks() {
+	local _after
+	_after="$(_count_tmp_runtime_files)"
+	if [ "$_after" -ne "$_PRE_TMP_RUNTIME_COUNT" ]; then
+		_add_err "temp runtime file count changed: before=$_PRE_TMP_RUNTIME_COUNT after=$_after"
+	fi
+}
+
+# =============================================================================
+# 9. Transparent caller-var forwarding & real library helpers end-to-end
+# =============================================================================
+
+test_caller_in_transparent_read() {
+	local _c="$_TEST_DIR/t9_cin_child.sh"
+	local _m="$_TEST_DIR/t9_cin_main.sh"
+	local _expected=$'a\x27b "c" $HOME\nline2\n\n'
+	local _expected_out
+	_expected_out="$(printf 'LEN=%d\nVAL=[%s]\nNUM=42\nARR=[one two|three\x27four]' "${#_expected}" "$_expected")"$'\n'
+
+	_write_script "t9_cin_child.sh" 'printf "LEN=%d\nVAL=[%s]\nNUM=%d\nARR=[%s|%s]\n" "${#_val}" "$_val" "$_num" "${_arr[0]}" "${_arr[1]}"'
+	_write_script "t9_cin_main.sh" "_source '$_c'
+_val=\$'a\\x27b \"c\" \$HOME\nline2\n\n'
+declare -i _num=42
+_arr=(\"one two\" \"three'four\")
+t9_cin_child"
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_eq "$_expected_out"
+	_assert_stderr_empty
+}
+
+test_caller_in_readonly_and_special_vars() {
+	local _c="$_TEST_DIR/t9_cin_skip_c.sh"
+	local _m="$_TEST_DIR/t9_cin_skip_m.sh"
+	_write_script "t9_cin_skip_c.sh" '_ifs_ok="CHANGED"
+[ "$IFS" = $'\'' \t\n'\'' ] && _ifs_ok="DEFAULT"
+printf "OK:%s:%s:%s:%s\n" "${_ro_var:-unset}" "${UID:-unset}" "${BASH_VERSION:+set}" "$_ifs_ok"'
+	_write_script "t9_cin_skip_m.sh" "_source '$_c'
+readonly _ro_var='locked'
+IFS=\$'\\n'
+t9_cin_skip_c _ro_var UID BASH_VERSION"
+	_run_dotfiles "$_m"
+	_assert_rc 0
+	_assert_stdout_contains "OK:locked:"
+	_assert_stdout_contains ":set:DEFAULT"
+	_assert_stderr_empty
+}
+
+test_caller_in_propagates_to_grandchild_and_isolates_mutations() {
+	local _leaf="$_TEST_DIR/t9_cin_leaf.sh"
+	local _mid="$_TEST_DIR/t9_cin_mid.sh"
+	local _root="$_TEST_DIR/t9_cin_root.sh"
+	_write_script "t9_cin_leaf.sh" 'printf "LEAF=%s\n" "${_shared:-unset}"
+_shared="from_leaf"'
+	_write_script "t9_cin_mid.sh" "_source '$_leaf'
+printf 'MID=%s\n' \"\${_shared:-unset}\"
+_shared='from_mid'
+t9_cin_leaf"
+	_write_script "t9_cin_root.sh" "_source '$_mid'
+_shared='from_root'
+t9_cin_mid
+printf 'ROOT_AFTER=%s\n' \"\${_shared:-unset}\""
+	_run_dotfiles "$_root"
+	_assert_rc 0
+	_assert_stdout_contains "MID=from_root"
+	_assert_stdout_contains "LEAF=from_mid"
+	_assert_stdout_contains "ROOT_AFTER=from_root"
+	_assert_stderr_empty
+}
+
+test_prompt_and_confirm_pty_reads_caller_default() {
+	local _s="$_TEST_DIR/t9_pac_default.sh"
+	_write_script "t9_pac_default.sh" '_my_name="Arthur"
+_prompt_and_confirm "Name:" _my_name
+printf "RES=[%s]\n" "$_my_name"'
+	_run_dotfiles_pty "$_s" "Name: (Arthur)" $'\n' "Confirm [y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stdout_contains "RES=[Arthur]"
+	_assert_stderr_empty
+}
+
+test_prompt_and_confirm_pty_override_and_retry() {
+	local _s="$_TEST_DIR/t9_pac_retry.sh"
+	_write_script "t9_pac_retry.sh" '_my_name="Old"
+_prompt_and_confirm "Name:" _my_name
+printf "RES=[%s]\n" "$_my_name"'
+	_run_dotfiles_pty "$_s" \
+		"Name: (Old)" $'Wrong\n' \
+		"Confirm [y/N]" $'n\n' \
+		"Name: (Old)" $'New Name\n' \
+		"Confirm [y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stdout_contains "RES=[New Name]"
+	_assert_stderr_empty
+}
+
+test_create_string_var_e2e() {
+	local _s="$_TEST_DIR/t9_csv_e2e.sh"
+	local _expected=$'line 1 \x27single\x27 "double" $HOME\n\n\n'
+	local _expected_out
+	_expected_out="$(printf 'LEN=%d\nVAL=[%s]' "${#_expected}" "$_expected")"$'\n'
+
+	_write_script "t9_csv_e2e.sh" '_out=""
+_create_string_var _out <<-"EOF"
+line 1 '\''single'\'' "double" $HOME
+
+
+EOF
+printf "LEN=%d\nVAL=[%s]\n" "${#_out}" "$_out"'
+	_run_dotfiles "$_s"
+	_assert_rc 0
+	_assert_stdout_eq "$_expected_out"
+	_assert_stderr_empty
+}
+
+test_select_alternative_e2e() {
+	local _s="$_TEST_DIR/t9_sel_e2e.sh"
+	_write_script "t9_sel_e2e.sh" '_choice=""
+_select_alternative "Pick:" _choice "a" "Alpha" "b" "Beta"
+printf "CHOICE=[%s]\n" "$_choice"'
+	_run_dotfiles_stdin $'2\n' "$_s"
+	_assert_rc 0
+	_assert_stdout_contains "CHOICE=[b]"
+	_assert_stderr_not_contains "[ERROR]"
+	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
+
+	_run_dotfiles_stdin $'9\n' "$_s"
+	_assert_rc 127
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_contains "Invalid selection"
+}
+
+test_files_link_unknown_program_e2e() {
+	_run_dotfiles "$_REPO_ROOT/.src/files_link.sh" "nonexistent_program_xyz"
+	_assert_rc 1
+	_assert_stderr_count "[ERROR]" 1
+	_assert_stderr_contains "Unknown program nonexistent_program_xyz"
+	if [ "$_ACTIVE_BASH_MAJOR" -ge 4 ]; then
+		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:52"
+	else
+		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:103"
+	fi
+}
+
+test_style_cmdsub_e2e() {
+	local _s="$_TEST_DIR/t9_style_ok.sh"
+	_write_script "t9_style_ok.sh" '_styled="$(_style "hi" fg_red)"
+printf "[%s]\n" "$_styled"'
+	_run_dotfiles "$_s"
+	_assert_rc 0
+	_assert_stdout_contains "hi"
+	_assert_stdout_contains $'\033['
+	_assert_stderr_empty
+
+	local _c="$_TEST_DIR/t9_style_boom_c.sh"
+	local _m="$_TEST_DIR/t9_style_boom_m.sh"
+	_write_script "t9_style_boom_c.sh" '_ok="$(_style "hi" fg_red)"
+false'
+	_write_script "t9_style_boom_m.sh" "_source '$_c'
+_out=\"\$(t9_style_boom_c)\""
+	_run_dotfiles "$_m"
+	_assert_rc 1
+	_assert_stderr_count "[UNCAUGHT ERROR]" 1
+	_assert_stderr_contains "error stack |2| exit code 1 at ${_c}:3"
+	_assert_stderr_contains "error stack |1| exit code 1 at ${_m}:3"
+}
+
+printf 'Running error-handling test suite (dotfiles bash=%s)\n\n' "$_ACTIVE_BASH_MAJOR"
+
+_run_test "1.1 top-level false" test_top_level_false
+_run_test "1.2 command not found" test_command_not_found
+_run_test "1.3 pipefail" test_pipefail
+_run_test "1.4 non-zero command exit code (exit 7)" test_nonzero_command_code
+_run_test "1.5 non-zero subshell exit code aborts execution" test_nonzero_subshell_code
+
+_run_test "2.1 syntax error in root" test_syntax_error_root
+_run_test "2.2 syntax error in _source child" test_syntax_error_sourced_child
+_run_test "2.3 syntax error in dot-sourced helper" test_syntax_error_dot_sourced_helper
+
+_run_test "3.1 unbound variable in root" test_unbound_var_root
+_run_test "3.2 unbound variable in _source child" test_unbound_var_sourced_child
+
+_run_test "4.1 bare _confirm without tty" test_confirm_bare_no_tty
+_run_test "4.2 _confirm inside if without tty" test_confirm_in_if_no_tty
+_run_test "4.3 _confirm inside if followed by later crash" test_confirm_in_if_then_later_crash
+_run_test "4.4 _confirm inside if within while loop" test_confirm_in_if_while_loop
+_run_test "4.5 intentional exit inside if" test_intentional_exit_in_if
+_run_test "4.6 intentional exit bare" test_intentional_exit_bare
+_run_test "4.7 _is_macos and _is_ubuntu inside if" test_os_helpers_in_if
+_run_test "4.8 _confirm interactive PTY answering 'n'" test_confirm_pty_no
+_run_test "4.9 _confirm interactive PTY answering 'y'" test_confirm_pty_yes
+_run_test "4.10 _confirm interactive PTY default Enter" test_confirm_pty_default_enter
+
+_run_test "5.1 dot-sourced helper error" test_dot_sourced_helper_error
+_run_test "5.2 nested A -> _source B -> _source C" test_nested_source_chain_a_b_c
+_run_test "5.3 recursive _source script" test_recursive_source_script
+_run_test "5.4 recursive dot-sourced function" test_recursive_dot_sourced_function
+_run_test "5.5 dot-sourced helper calling bare _source child" test_helper_calling_source_bare
+_run_test "5.6 dot-sourced helper calling _source in \$()" test_helper_calling_source_cmdsub
+_run_test "5.7 dot-sourced helper with if _source then fail" test_helper_if_source_then_fail
+_run_test "5.8 non-root catches crash flushed by root" test_non_root_catches_crash_flushed_by_root
+
+_run_test "6.1 command substitution with dotfiles child" test_cmdsub_dotfiles_child
+_run_test "6.2 command substitution with plain bash child" test_cmdsub_plain_bash_child
+_run_test "6.3 command substitution with _source child" test_cmdsub_source_child
+_run_test "6.4 nested command substitution" test_nested_cmdsub
+_run_test "6.5 command substitution with shebang-less child" test_cmdsub_no_shebang_child
+
+_run_test "7.1 _throw in root" test_throw_root
+_run_test "7.2 _throw in child" test_throw_child
+_run_test "7.3 _throw multiline message" test_throw_multiline
+_run_test "7.4 _throw inside if does not leak message" test_throw_in_if_no_msg_leak
+
+_run_test "8.1 _export not applied when child crashes" test_export_not_applied_on_crash
+_run_test "8.2 _export nested isolation" test_export_nested_isolation
+_run_test "8.3 _export sets variable locally and in caller" test_export_sets_variable_locally_and_in_caller
+_run_test "8.4 _export survives plain child and propagates to _source child" test_export_survives_plain_child_and_propagates_to_source_child
+_run_test "8.5 _export preserves special chars and rejects invalid names" test_export_special_chars_and_invalid_name
+_run_test "8.6 _run_loose survives errors" test_run_loose_survives_errors
+_run_test "8.7 SIGINT interruption banner and _oninterrupt hook" test_sigint_interruption_and_hook
+
+_run_test "9.1 transparent caller env forwarding without arguments" test_caller_in_transparent_read
+_run_test "9.2 caller-in forwarding handles readonly user vars and protects IFS/specials" test_caller_in_readonly_and_special_vars
+_run_test "9.3 caller-in propagates down nested _source chain with mutation isolation" test_caller_in_propagates_to_grandchild_and_isolates_mutations
+_run_test "9.4 _prompt_and_confirm PTY reads caller default without \$3" test_prompt_and_confirm_pty_reads_caller_default
+_run_test "9.5 _prompt_and_confirm PTY override and retry loop" test_prompt_and_confirm_pty_override_and_retry
+_run_test "9.6 _create_string_var e2e preserves quotes and trailing newlines" test_create_string_var_e2e
+_run_test "9.7 _select_alternative e2e valid choice and invalid throw" test_select_alternative_e2e
+_run_test "9.8 files_link.sh e2e _throw on unknown program" test_files_link_unknown_program_e2e
+_run_test "9.9 _style inside command substitution e2e" test_style_cmdsub_e2e
+
+_run_test "10.1 no leaked temp runtime files" test_no_tmp_leaks
+
+printf '\nSummary: %d passed, %d failed\n' "$_PASS_COUNT" "$_FAIL_COUNT"
+[ "$_FAIL_COUNT" -eq 0 ]

@@ -78,20 +78,6 @@ _select_clear() {
 	_next_call_add_line_count=${1:-0}
 }
 
-_select_error_message=""
-_onerror() {
-	# shellcheck disable=SC2317
-	_select_error_message="$1"
-	# shellcheck disable=SC2317
-	_select_error_code="$2"
-
-	# shellcheck disable=SC2317
-	if [ "$_select_error_code" -ne 127 ]; then
-		unset -f _onerror
-		_throw "$_select_error_code"
-	fi
-}
-
 # Validate input
 if ! printf "%d" "$_input" &>/dev/null; then
   _throw 127 "Invalid input. Please enter a number."
@@ -113,15 +99,9 @@ if [ "$_input" -ge 1 ] && [ "$_input" -le "$_num_options" ]; then
 	shift # Move to the next value
   done
 
-  eval "$_result_var=\"$_selected_value\""
+  _export "$_result_var" "$_selected_value"
 else
   _throw 127 "Invalid selection. Please enter a number between 1 and $_num_options."
 fi
 
-if [ -n "$_select_error_message" ]; then
-	_select_clear $(( $(_count_render_lines "$_select_error_message") ))
-	_log printf "%s\n" "$_select_error_message"
-	_select_error_message=""
-else
-	_select_clear
-fi
+_select_clear

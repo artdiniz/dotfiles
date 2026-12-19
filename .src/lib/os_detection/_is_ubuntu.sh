@@ -1,2 +1,2 @@
 #!/usr/bin/env dotfiles
-[[ "$(cat /etc/issue 2> /dev/null)" =~ Ubuntu ]] || exit 122
+[ -r /etc/issue ] && [[ "$(cat /etc/issue)" =~ Ubuntu ]] || exit 122

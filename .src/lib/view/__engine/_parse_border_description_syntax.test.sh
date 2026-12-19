@@ -1,4 +1,5 @@
 #!/usr/bin/env dotfiles
+. "$_DOTFILES_DIR"/.src/lib/view/__engine/_parse_border_description_syntax.sh
 
 _border_a='3(_\\\)(_\\\)*)(alo)'
 _border_b='\'

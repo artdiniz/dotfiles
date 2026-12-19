@@ -1,8 +1,8 @@
-#!/usr/bin/env sh
+#!/bin/sh
 
 _self="$0"
 while [ -L "$_self" ]; do
-    _dir="$(cd -P "$(dirname "$_self")" && pwd)"
+    _dir="$(CDPATH='' cd -P "$(dirname "$_self")" && pwd)"
     _self="$(readlink "$_self")"
     case "$_self" in
         /*) ;;
@@ -10,17 +10,85 @@ while [ -L "$_self" ]; do
     esac
 done
 
-_DOTFILES_DIR="$(cd -P "$(dirname "$_self")/../../.." && pwd)"
+_DOTFILES_DIR="$(CDPATH='' cd -P "$(dirname "$_self")/../../.." && pwd)"
+
+_bash=""
+for _candidate in /opt/homebrew/bin/bash /usr/local/bin/bash "$(command -v bash 2>/dev/null || true)" /bin/bash; do
+    if [ -n "$_candidate" ] && [ -x "$_candidate" ]; then
+        _bash="$_candidate"
+        break
+    fi
+done
+
+if [ -z "$_bash" ]; then
+    printf 'dotfiles: bash is required but was not found\n' >&2
+    exit 127
+fi
+
+if [ "$#" -lt 1 ]; then
+    printf 'dotfiles: missing script argument\n' >&2
+    exit 2
+fi
+
+_script="$1"
+shift
 
 export DOTFILES_ENV_FILE="$_DOTFILES_DIR/.src/.dotfiles_env.sh"
 export BASH_ENV="$DOTFILES_ENV_FILE"
-export ENV="$DOTFILES_ENV_FILE"
 
-if [ -z "${_DOTFILES_HAS_ENV:-}" ]; then
-    . "$DOTFILES_ENV_FILE"
+if [ -n "${_TRAP_ERROR_FILE:-}" ]; then
+    exec "$_bash" "$_script" "$@"
 fi
 
-_script="$1"; shift
-export _DOTFILES_SCRIPT="$_script"
+_TRAP_ERROR_FILE="/tmp/_trap_err_$$_$(date +%s)"
+export _TRAP_ERROR_FILE
+: > "$_TRAP_ERROR_FILE"
+trap 'rm -f "$_TRAP_ERROR_FILE" "${_TRAP_ERROR_FILE}.msg"' EXIT INT HUP TERM
 
-. "$_script" "$@"
+_DOTFILES_IS_ROOT_PROCESS=1 "$_bash" "$_script" "$@"
+_rc=$?
+
+if [ -s "$_TRAP_ERROR_FILE" ]; then
+    _pos=0
+    _first_line=""
+    while IFS= read -r _line || [ -n "$_line" ]; do
+        [ -z "$_line" ] && continue
+        _entry="${_line#*|}"
+        [ -z "$_first_line" ] && _first_line="$_entry"
+        _pos=$((_pos + 1))
+    done < "$_TRAP_ERROR_FILE"
+
+    if [ "$_pos" -gt 0 ]; then
+        if [ -s "${_TRAP_ERROR_FILE}.msg" ]; then
+            _msg="$(cat "${_TRAP_ERROR_FILE}.msg"; printf x)"
+            _msg="${_msg%x}"
+            printf '\n\033[31;1m[ERROR]\033[0m %s\n' "$_msg" >&2
+        else
+            printf '\n\033[31;1m[UNCAUGHT ERROR]\033[0m\n' >&2
+        fi
+
+        while IFS= read -r _line || [ -n "$_line" ]; do
+            [ -z "$_line" ] && continue
+            _entry="${_line#*|}"
+            printf 'error stack |%s| %s\n' "$_pos" "$_entry" >&2
+            _pos=$((_pos - 1))
+        done < "$_TRAP_ERROR_FILE"
+
+        _flush_code="$_rc"
+        if [ "$_flush_code" -eq 0 ]; then
+            case "$_first_line" in
+                "exit code "*)
+                    _flush_code="${_first_line#exit code }"
+                    _flush_code="${_flush_code%% *}"
+                    ;;
+            esac
+            case "$_flush_code" in
+                ''|*[!0-9]*|0) _flush_code=1 ;;
+            esac
+        fi
+        printf 'error stack |@| exit code %s\n' "$_flush_code" >&2
+    fi
+fi
+
+rm -f "$_TRAP_ERROR_FILE" "${_TRAP_ERROR_FILE}.msg"
+exit "$_rc"
