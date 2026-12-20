@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 if command -v code >/dev/null 2>&1; then
     exit
 fi

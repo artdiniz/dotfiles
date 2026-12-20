@@ -6,7 +6,7 @@ How errors propagate from a failing command up to a formatted stack trace, and h
 
 | File | Role |
 |------|------|
-| `programs/.dotfiles/files/dotfiles` | `#!/bin/sh` launcher — picks newest `bash` (auto-upgrading 3.2 -> 5), exports `BASH_ENV`, executes target directly, cleans up & flushes leftovers at root |
+| `programs/.dotfiles/files/dotfiles` | `#!/bin/sh` launcher — picks newest `bash` (auto-upgrading 3.2 -> 5) or falls back to POSIX `sh`, exports `BASH_ENV`, supports `--help` and opt-in `--run` dispatch for declarative `files_{link,copy,modify}.sh` scripts (default is raw echo preview), cleans up & flushes leftovers at root |
 | `.src/lib/error_handling/_run_@.sh` | Pure POSIX strict mode (`set -eu`) + `_run_loose` / `_run_strict`; loads `_run_bash.sh` when `$BASH_VERSION` is set |
 | `.src/lib/error_handling/_run_bash.sh` | Tiny Bash enhancement adapter (`set -Eo pipefail`, `# shellcheck shell=bash`) |
 | `.src/lib/error_handling/_trap_@.sh` | Pure POSIX `INT`/`HUP` traps, real-PID detection, and "children append, root prints" formatter; loads `_trap_bash.sh` when `$BASH_VERSION` is set |

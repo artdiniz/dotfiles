@@ -53,7 +53,7 @@ while read -r _program_path; do
     fi
 
     _files_link_output="$(
-        "$_program_path"/"$_files_link_file_name"
+        "$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/$_files_link_file_name"
     )"
 
     while read -r _file_link_line; do

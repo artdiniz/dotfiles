@@ -1434,6 +1434,41 @@ printf "LEN=%d\n" "${#_out}"'
 	_assert_stderr_empty
 }
 
+test_dotfiles_help_and_declarative_run_flag() {
+	_run_dotfiles --help
+	_assert_rc 0
+	_assert_stdout_contains "Usage: dotfiles"
+	_assert_stdout_contains "--run"
+	_assert_stdout_contains "--help"
+	_assert_stderr_empty
+
+	_run_dotfiles "$_REPO_ROOT/programs/git/files_link.sh"
+	_assert_rc 0
+	_assert_stdout_contains "/.gitconfig"
+	_assert_stderr_empty
+
+	_run_dotfiles "$_REPO_ROOT/programs/git/files_link.sh" --help
+	_assert_rc 0
+	_assert_stdout_contains "--run"
+	_assert_stdout_contains ".src/files_link.sh"
+	_assert_stderr_empty
+
+	local _fake_home="$_TEST_DIR/fake_home"
+	mkdir -p "$_fake_home"
+	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_REPO_ROOT/programs/git/files_link.sh" --run
+	_assert_rc 0
+	_assert_stdout_contains "Success linking"
+	if [ ! -L "$_fake_home/.gitconfig" ]; then
+		_add_err "expected symlink at $_fake_home/.gitconfig"
+	else
+		local _target
+		_target="$(readlink "$_fake_home/.gitconfig")"
+		if [ "$_target" != "$_REPO_ROOT/programs/git/files/.gitconfig" ]; then
+			_add_err "expected symlink target $_REPO_ROOT/programs/git/files/.gitconfig, got $_target"
+		fi
+	fi
+}
+
 printf 'Running error-handling test suite (shell=%s bash_major=%s bin=%s)\n\n' "$_ACTIVE_SHELL_KIND" "$_ACTIVE_BASH_MAJOR" "$_ACTIVE_SHELL_BIN"
 
 _run_test "1.1 top-level false" test_top_level_false
@@ -1502,6 +1537,7 @@ _run_test "9.9 _style inside command substitution e2e" test_style_cmdsub_e2e
 _run_test "9.10 concurrent _source helpers in a pipeline" test_concurrent_source_pipeline
 _run_test "9.11 _prompt_and_confirm special default and invalid var name" test_prompt_and_confirm_special_default_and_invalid_var
 _run_test "9.12 _create_string_var handles empty stdin" test_create_string_var_empty_stdin
+_run_test "9.13 dotfiles --help and declarative --run dispatch" test_dotfiles_help_and_declarative_run_flag
 
 _run_test "10.1 no leaked temp runtime files" test_no_tmp_leaks
 

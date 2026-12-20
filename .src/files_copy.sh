@@ -13,7 +13,7 @@ else
 fi
 
 _files_copy_output="$(
-	"$_program_path/files_copy.sh"
+	"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/files_copy.sh"
 )"
 
 while read -r _files_copy_line; do

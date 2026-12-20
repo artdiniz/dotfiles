@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 mkdir -p "$HOME/.dotfiles/bin"
 
 rm -rf "$HOME/.dotfiles/src"

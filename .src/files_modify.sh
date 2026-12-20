@@ -17,7 +17,7 @@ if [ ! -x "$_program_path/files_modify.sh" ]; then
 fi
 
 _files_modify_output="$(
-	"$_program_path/files_modify.sh"
+	"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/files_modify.sh"
 )"
 
 while read -r _files_modify_line; do

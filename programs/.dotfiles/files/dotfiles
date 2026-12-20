@@ -37,11 +37,61 @@ esac
 
 if [ "$#" -lt 1 ]; then
     printf 'dotfiles: missing script argument\n' >&2
+    printf 'Run "dotfiles --help" for usage.\n' >&2
     exit 2
 fi
 
+case "$1" in
+    -h|--help)
+        cat <<'EOF'
+Usage: dotfiles <script> [args...]
+       dotfiles -h | --help
+
+Runs dotfiles scripts with the shared runtime (.src/.dotfiles_env.sh).
+Prefers Bash (for full ERR traps and stack traces) and falls back to POSIX sh.
+
+For declarative scripts (files_link.sh, files_copy.sh, files_modify.sh under
+programs/ or shell/), running directly prints paths only (safe preview).
+Pass --run to dispatch through the matching .src/files_*.sh orchestrator, or
+pass --help / -h after the script path for script-specific usage.
+EOF
+        exit 0
+        ;;
+esac
+
 _script="$1"
 shift
+
+if [ -z "${_TRAP_ERROR_FILE:-}" ] && [ -f "$_script" ]; then
+    _orch_name=""
+    case "${_script##*/}" in
+        files_link.sh|files_copy.sh|files_modify.sh)
+            _orch_prog_dir="$(CDPATH='' cd -P "$(dirname -- "$_script")" && pwd)"
+            _orch_parent_dir="$(CDPATH='' cd -P "$_orch_prog_dir/.." && pwd)"
+            if [ "$_orch_parent_dir" = "$_DOTFILES_DIR/programs" ] || [ "$_orch_parent_dir" = "$_DOTFILES_DIR/shell" ]; then
+                _orch_name="${_script##*/}"
+            fi
+            ;;
+    esac
+
+    if [ -n "$_orch_name" ]; then
+        case "${1:-}" in
+            -h|--help)
+                printf 'Usage: %s [--run | -h | --help]\n\n' "$_script"
+                printf 'Declarative dotfiles script (safe preview by default).\n\n'
+                printf '  (no flag)   Run raw script (prints paths only)\n'
+                printf '  --run       Execute via .src/%s for %s\n' "$_orch_name" "$_orch_prog_dir"
+                printf '  -h, --help  Show this help message\n'
+                exit 0
+                ;;
+            --run)
+                shift
+                _script="$_DOTFILES_DIR/.src/$_orch_name"
+                set -- "$_orch_prog_dir" "$@"
+                ;;
+        esac
+    fi
+fi
 
 if [ "$_uses_bash_env" -eq 0 ]; then
     case "$_script" in

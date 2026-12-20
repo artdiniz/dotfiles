@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 if _is_macos; then
     _settings_path="$HOME/Library/Application Support/Arc/User Data"
 else

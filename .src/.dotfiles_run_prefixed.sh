@@ -38,7 +38,7 @@ _selected_scripts="$(_select "Select which scripts you want to run" "$_prefixed_
 while IFS= read -r file; do
 	[ -n "$file" ] || continue
 	echo "Running $file"
-	"$_DOTFILES_DIR/$file"
+	"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_DOTFILES_DIR/$file"
 done <<EOF
 $_selected_scripts
 EOF

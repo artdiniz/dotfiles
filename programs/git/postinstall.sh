@@ -1,3 +1,5 @@
+#!/usr/bin/env dotfiles
+
 _SCRIPT_PATH="$(_get_script_path)"
 
 _git_env_name=""
