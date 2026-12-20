@@ -24,6 +24,10 @@ while [ "$#" -gt 0 ]; do
 	shift
 done
 
+if [ "$_force" -eq 0 ] && [ -x "$_BIN_DIR/bash" ] && [ -x "$_BIN_DIR/dash" ]; then
+	exit 0
+fi
+
 for _tool in curl tar make cc; do
 	if ! command -v "$_tool" >/dev/null 2>&1; then
 		printf 'test_setup.sh: required tool not found: %s\n' "$_tool" >&2

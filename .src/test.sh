@@ -4,18 +4,31 @@ set -eu
 _SELF_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
 _REPO_ROOT="$(CDPATH='' cd -- "$_SELF_DIR/.." && pwd)"
 
+_force_setup=0
+_skip_setup=0
 while [ "$#" -gt 0 ]; do
 	case "$1" in
-		--setup)
-			"$_SELF_DIR/test_setup.sh"
+		--force-setup)
+			_force_setup=1
+			;;
+		--skip-setup)
+			_skip_setup=1
 			;;
 		*)
-			printf 'Usage: %s [--setup]\n' "$0" >&2
+			printf 'Usage: %s [--force-setup | --skip-setup]\n' "$0" >&2
 			exit 2
 			;;
 	esac
 	shift
 done
+
+if [ "$_skip_setup" -eq 0 ]; then
+	if [ "$_force_setup" -eq 1 ]; then
+		"$_SELF_DIR/test_setup.sh" --force
+	else
+		"$_SELF_DIR/test_setup.sh"
+	fi
+fi
 
 _OVERALL_RC=0
 
