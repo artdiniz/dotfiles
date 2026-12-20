@@ -32,8 +32,8 @@ while [ "$#" -gt 0 ]; do
 	esac
 done
 
-_LOCAL_DASH="$_TEST_SELF_DIR/.test_env/bin/dash"
-_LOCAL_BASH="$_TEST_SELF_DIR/.test_env/bin/bash"
+_LOCAL_DASH="$_REPO_ROOT/.test_env/bin/dash"
+_LOCAL_BASH="$_REPO_ROOT/.test_env/bin/bash"
 
 if [ -z "$_RUN_MODE" ]; then
 	if [ -x "$_LOCAL_BASH" ] || [ -x "$_LOCAL_DASH" ]; then
@@ -63,7 +63,7 @@ if [ "$_RUN_MODE" = "all" ]; then
 	if [ -x "$_LOCAL_BASH" ]; then
 		"$0" --shell "$_LOCAL_BASH" || _OVERALL_RC=1
 	else
-		printf 'Note: local bash 5 not found; run %s/test_setup.sh to build local test shells.\n' "$_TEST_SELF_DIR"
+		printf 'Note: local bash 5 not found; run %s/.src/test_setup.sh to build local test shells.\n' "$_REPO_ROOT"
 	fi
 	exit "$_OVERALL_RC"
 fi

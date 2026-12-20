@@ -54,11 +54,12 @@ Because `.shellcheckrc` defaults to `shell=sh`, the core runtime stays 100% POSI
 To test all 3 runtime tiers locally without installing shells globally:
 
 ```sh
-./.src/lib/error_handling/test_setup.sh          # builds bash 5.2.37 & dash 0.5.12 into gitignored .test_env/
-./.src/lib/error_handling/error_handling.test.sh --all
+./.src/test_setup.sh                                   # builds bash 5.2.37 & dash 0.5.12 into gitignored .test_env/
+./.src/test.sh                                         # runs shellcheck, error-handling suite, and view tests across all shells
+./.src/lib/error_handling/error_handling.test.sh --all # error-handling suite only
 ```
 
-Pass `--force` to `test_setup.sh` to rebuild, or `--shell /path/to/sh` to `error_handling.test.sh` to run against a single shell.
+Pass `--force` to `.src/test_setup.sh` to rebuild, `--setup` to `.src/test.sh` to run setup first, or `--shell /path/to/sh` to `error_handling.test.sh` to run against a single shell.
 
 ## Call-stack file format
 

@@ -2,7 +2,8 @@
 set -eu
 
 _SELF_DIR="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-_ENV_DIR="$_SELF_DIR/.test_env"
+_REPO_ROOT="$(CDPATH='' cd -- "$_SELF_DIR/.." && pwd)"
+_ENV_DIR="$_REPO_ROOT/.test_env"
 _SRC_DIR="$_ENV_DIR/src"
 _BIN_DIR="$_ENV_DIR/bin"
 
