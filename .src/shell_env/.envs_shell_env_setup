@@ -1,5 +1,5 @@
 ###############################################################################
-#  Source all .shell_env and .shell_env_private files                         #
+#  Source all .shell_env and .shell_env.private files                         #
 ###############################################################################
 
 ###############################################################################
@@ -15,8 +15,8 @@ _dotfiles_envs_env_loaded() {
 
 _shell_specific_file_extension="$_dotfiles_shell_name"
 
-_common_env_files_grep_regex='\(\.shell_env\|\.shell_env_private\)$'
-_all_env_files_grep_regex='\(\.shell_env\.\?.*\|\.shell_env_private\.\?.*\)$'
+_common_env_files_grep_regex='\(\.shell_env\|\.shell_env\.private\)$'
+_all_env_files_grep_regex='\(\.shell_env\|\.shell_env\..*\)$'
 
 _env_files_paths="$(
 	while read -r; do
@@ -54,7 +54,8 @@ while read -r; do
 			printf "[sourced|program] %s\n" "$_file_path" >> "$DOTFILES_HOME/session.log"
 			. "$_file_path"
 	else
-			if [ "${_file_path%$_shell_specific_file_extension}" != "$_file_path" ]; then
+			_clean_file_path="${_file_path%.private}"
+			if [ "${_clean_file_path%."$_shell_specific_file_extension"}" != "$_clean_file_path" ]; then
 				printf "[sourced|program|%s] %s\n" "$_shell_specific_file_extension" "$_file_path" >> "$DOTFILES_HOME/session.log"
 				. "$_file_path"
 				continue

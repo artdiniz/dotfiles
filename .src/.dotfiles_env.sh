@@ -1,6 +1,5 @@
 _DOTFILES_HAS_ENV=1
 _DOTFILES_DIR="$(CDPATH='' cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)"
-_DOTFILES_PRIVATE_ENV_FILE=".shell_env_private"
 
 # echo "=== BASH ENV RUN BASH_SOURCE[${BASH_SOURCE[@]}] \$0[$0] \$@[$@]"
 
