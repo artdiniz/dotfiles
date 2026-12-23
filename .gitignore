@@ -2,3 +2,6 @@
 *.shell_env_private*
 *.terminal_env_private*
 .test_env/
+*.private
+*.private.*
+*.private@*

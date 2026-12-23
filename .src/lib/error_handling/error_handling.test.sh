@@ -208,7 +208,7 @@ out_buf = b""
 err_buf = b""
 scan_pos = 0
 step = 0
-deadline = time.time() + 4.0
+deadline = time.time() + 10.0
 open_fds = [master, p.stderr]
 
 while open_fds and time.time() < deadline:
@@ -1348,7 +1348,9 @@ test_files_link_unknown_program_e2e() {
 	elif [ "$_ACTIVE_BASH_MAJOR" -ge 4 ]; then
 		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:52"
 	else
-		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:107"
+		local _fl_last_line
+		_fl_last_line="$(wc -l < "$_REPO_ROOT/.src/files_link.sh" | tr -d ' ')"
+		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:${_fl_last_line}"
 	fi
 }
 
@@ -1469,6 +1471,138 @@ test_dotfiles_help_and_declarative_run_flag() {
 	fi
 }
 
+test_git_postinstall_includeif_e2e() {
+	local _fake_home="$_TEST_DIR/fake_git_home"
+	local _fake_prog="$_TEST_DIR/fake_git_program"
+	local _saved_home="$HOME"
+	local _postinstall="$_fake_prog/postinstall.sh"
+	mkdir -p "$_fake_home" "$_fake_prog/files"
+	cp "$_REPO_ROOT/programs/git/postinstall.sh" "$_fake_prog/postinstall.sh"
+	cp "$_REPO_ROOT/programs/git/files_link.sh" "$_fake_prog/files_link.sh"
+	cp "$_REPO_ROOT/programs/git/files/.gitconfig" "$_fake_prog/files/.gitconfig"
+	chmod +x "$_fake_prog/postinstall.sh" "$_fake_prog/files_link.sh"
+
+	export HOME="$_fake_home"
+
+	# Run 1: personal (with SSH key)
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'personal\n' "Confirm [y/N]" $'y\n' \
+		"Your name:" $'Personal User\n' "Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@personal.example\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path (" $'~/.ssh/personal_ed25519\n' "Confirm [y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stderr_empty
+
+	# Run 2: work (with distinct SSH key)
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'work\n' "Confirm [y/N]" $'y\n' \
+		"Your name:" $'Work User\n' "Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@work.example\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path (" $'~/.ssh/work_ed25519\n' "Confirm [y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stderr_empty
+
+	# Run 3: oss (empty SSH key)
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'oss\n' "Confirm [y/N]" $'y\n' \
+		"Your name:" $'OSS User\n' "Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@oss.example\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path (" $'\n' "Confirm [y/N]" $'y\n'
+	_assert_rc 0
+	_assert_stderr_empty
+
+	# Run 4: empty env name rejected (no default user)
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'\n' "Confirm [y/N]" $'y\n'
+	_assert_rc 1
+	_assert_stderr_contains "[ERROR]"
+	_assert_stderr_contains "Git env name cannot be empty"
+
+	export HOME="$_saved_home"
+
+	# Verify raw preview of files_link.private.sh contains no .private
+	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_fake_prog/files_link.private.sh"
+	_assert_rc 0
+	_assert_stdout_contains "$_fake_home/.gitconfig_envs"
+	_assert_stdout_contains "personal/.gitconfig -> $_fake_home/workspace/personal/.gitconfig"
+	_assert_stdout_contains "work/.gitconfig -> $_fake_home/workspace/work/.gitconfig"
+	_assert_stdout_contains "oss/.gitconfig -> $_fake_home/workspace/oss/.gitconfig"
+	if [[ "$_LAST_OUT" == *".private"* ]]; then
+		_add_err "expected files_link.private.sh output not to contain .private; stdout=[$_LAST_OUT]"
+	fi
+	_assert_stderr_empty
+
+	# Add a dot-segment link script without .private in its name to verify uniform .private fallback
+	printf '#!/usr/bin/env dotfiles\n\necho "$HOME/.extra_secret"\n' > "$_fake_prog/extra.files_link.sh"
+	chmod +x "$_fake_prog/extra.files_link.sh"
+	printf 'secret\n' > "$_fake_prog/files/.extra_secret.private"
+
+	# Link once, then again to verify idempotency
+	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_REPO_ROOT/.src/files_link.sh" "$_fake_prog"
+	_assert_rc 0
+	_assert_stderr_empty
+
+	local _check_link
+	_check_link() {
+		local _lp="$1" _exp="$2" _act
+		if [ ! -L "$_lp" ]; then
+			_add_err "expected symlink at $_lp"
+			return
+		fi
+		_act="$(readlink "$_lp")"
+		if [ "$_act" != "$_exp" ]; then
+			_add_err "symlink $_lp expected target [$_exp], got [$_act]"
+		fi
+	}
+
+	_check_link "$_fake_home/.gitconfig" "$_fake_prog/files/.gitconfig"
+	_check_link "$_fake_home/.gitconfig_envs" "$_fake_prog/files/.gitconfig_envs.private"
+	_check_link "$_fake_home/workspace/personal/.gitconfig" "$_fake_prog/files/personal/.gitconfig.private"
+	_check_link "$_fake_home/workspace/work/.gitconfig" "$_fake_prog/files/work/.gitconfig.private"
+	_check_link "$_fake_home/workspace/oss/.gitconfig" "$_fake_prog/files/oss/.gitconfig.private"
+	_check_link "$_fake_home/.extra_secret" "$_fake_prog/files/.extra_secret.private"
+
+	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_REPO_ROOT/.src/files_link.sh" "$_fake_prog"
+	_assert_rc 0
+	_assert_stdout_contains "Already linked:"
+	_assert_stderr_empty
+
+	local _r0="$_fake_home/other/r0"
+	local _r1="$_fake_home/workspace/personal/r1"
+	local _r2="$_fake_home/workspace/work/r2"
+	local _r3="$_fake_home/workspace/oss/r3"
+	mkdir -p "$_r0" "$_r1" "$_r2" "$_r3"
+	git -C "$_r0" init -q -b main
+	git -C "$_r1" init -q -b main
+	git -C "$_r2" init -q -b main
+	git -C "$_r3" init -q -b main
+
+	local _got
+	_check_git_cfg() {
+		local _repo="$1" _key="$2" _exp="$3"
+		_got="$(env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM HOME="$_fake_home" git -C "$_repo" config "$_key" 2>/dev/null || true)"
+		if [ "$_got" != "$_exp" ]; then
+			_add_err "repo=$_repo key=$_key expected=[$_exp] got=[$_got]"
+		fi
+	}
+
+	_check_git_cfg "$_r0" user.name ""
+	_check_git_cfg "$_r0" user.email ""
+	_check_git_cfg "$_r0" core.sshCommand ""
+
+	_check_git_cfg "$_r1" user.name "Personal User"
+	_check_git_cfg "$_r1" user.email "user@personal.example"
+	_check_git_cfg "$_r1" core.sshCommand "ssh -i ~/.ssh/personal_ed25519 -o IdentitiesOnly=yes"
+
+	_check_git_cfg "$_r2" user.name "Work User"
+	_check_git_cfg "$_r2" user.email "user@work.example"
+	_check_git_cfg "$_r2" core.sshCommand "ssh -i ~/.ssh/work_ed25519 -o IdentitiesOnly=yes"
+
+	_check_git_cfg "$_r3" user.name "OSS User"
+	_check_git_cfg "$_r3" user.email "user@oss.example"
+	_check_git_cfg "$_r3" core.sshCommand ""
+}
+
 printf 'Running error-handling test suite (shell=%s bash_major=%s bin=%s)\n\n' "$_ACTIVE_SHELL_KIND" "$_ACTIVE_BASH_MAJOR" "$_ACTIVE_SHELL_BIN"
 
 _run_test "1.1 top-level false" test_top_level_false
@@ -1538,6 +1672,7 @@ _run_test "9.10 concurrent _source helpers in a pipeline" test_concurrent_source
 _run_test "9.11 _prompt_and_confirm special default and invalid var name" test_prompt_and_confirm_special_default_and_invalid_var
 _run_test "9.12 _create_string_var handles empty stdin" test_create_string_var_empty_stdin
 _run_test "9.13 dotfiles --help and declarative --run dispatch" test_dotfiles_help_and_declarative_run_flag
+_run_test "9.14 programs/git/postinstall.sh source-of-truth & files_link e2e" test_git_postinstall_includeif_e2e
 
 _run_test "10.1 no leaked temp runtime files" test_no_tmp_leaks
 

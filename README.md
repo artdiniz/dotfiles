@@ -11,7 +11,9 @@ If not set dotfiles lob will just check if <program_name> is a valid command in 
 ## `postinstall*.sh` files
 Setup scripts to run after successfull install
 ## `link*.sh` file
-This should `echo` the path to the files you want to symlink
+Any script with `files_link` between dots (e.g. `files_link.sh`, `files_link.private.sh`, `work.files_link.sh`) is picked up by `.src/files_link.sh`.
+Each line should `echo` either a destination path or `src_rel -> dest` (mapping a file inside `files/` to a custom destination).
+If `files/<src_rel>` isn't found, `.src/files_link.sh` automatically checks for `files/<src_rel>.private` and strips `.private` on the created symlink.
 ## `copy*.sh` file
 This should `echo` the path to the files you want to copy
 ## `files` folder
@@ -24,7 +26,10 @@ They can just open web pages or show instructions on how you can backup stuff;
 ## `.shell_env` and `.shell_env_private` files
 This files are sourced any time a new shell is created. Any shell env settings and modifications a progra needs should lay here.
 A common example is a program that need to add itself to the PATH variable.
-All `.shell_env_private` files are ignored on versioning and are usually created by a `postinstall*.sh` script (e.g. git to set author name and email).
+All `.shell_env_private` files are ignored on versioning and are usually created by a `postinstall*.sh` script (e.g. private API tokens or machine-specific env vars).
 ## `.terminal_env` and `.terminal_env_private` files
 Quite the same as `.shell_env` and `.shell_env_private` the only difference being that it's sourced whenever a terminal program is in use (when the shell is interactive).
 Those are perfect to setup command aliases and change ps1|prompt and other things that should be only important for your usage of the terminal.
+
+## Future Ideas
+- **Directory-change custom env hooks:** Support running custom env scripts automatically when changing directories (via `chpwd_functions` in zsh and a `cd()` hook in bash — the pattern previously explored in `programs/git/user.shell_env` and `user.terminal_env.{zsh,bash}`) as a general dotfiles framework feature for invoking custom envs. Note: re-evaluate before building, since `mise` may already cover this use case.

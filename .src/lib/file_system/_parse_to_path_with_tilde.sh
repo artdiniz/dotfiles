@@ -4,14 +4,9 @@ _path="$1"
 _path_dirname="$(dirname "$_path")"
 _path_filename="$(basename "$_path")"
 
-_pretty_path_dirname="$(
-	cd "$_path_dirname" || exit 1
-	_pwd="$(pwd)"
-	case "$_pwd" in
-		"$HOME") printf '~' ;;
-		"$HOME"/*) printf '%s/%s' '~' "${_pwd#"$HOME"/}" ;;
-		*) printf '%s' "$_pwd" ;;
-	esac
-)"
-
-printf '%s/%s' "$_pretty_path_dirname" "$_path_filename"
+_pwd="$(cd "$_path_dirname" && pwd)"
+case "$_pwd" in
+	"$HOME") printf '%s/%s' '~' "$_path_filename" ;;
+	"$HOME"/*) printf '%s/%s/%s' '~' "${_pwd#"$HOME"/}" "$_path_filename" ;;
+	*) printf '%s/%s' "$_pwd" "$_path_filename" ;;
+esac

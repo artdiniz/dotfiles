@@ -14,7 +14,7 @@ if [ -z "$_program_paths" ]; then
 
     _dirs_with_files_link_select_options="$(
         printf "%s\n" "$_programs_dirs" | while read -r _dir; do
-            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f  -name "*$_files_link_file_name" -print 2> /dev/null || :)"
+            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f \( -name "files_link" -o -name "files_link.*" -o -name "*.files_link" -o -name "*.files_link.*" \) -print 2> /dev/null || :)"
 
             if [ -n "$_link_files" ] ; then
                 printf "%s\n" "$(basename "$_dir")"
@@ -22,7 +22,7 @@ if [ -z "$_program_paths" ]; then
             fi
         done
         printf "%s\n" "$_shell_dirs" | while read -r _dir; do
-            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f -name "*$_files_link_file_name" -print 2> /dev/null || :)"
+            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f \( -name "files_link" -o -name "files_link.*" -o -name "*.files_link" -o -name "*.files_link.*" \) -print 2> /dev/null || :)"
 
             if [ -n "$_link_files" ] ; then
                 printf "%s\n" "$(basename "$_dir")"
@@ -52,56 +52,92 @@ while read -r _program_path; do
         _throw 1 "Unknown program $_program_path"
     fi
 
-    _files_link_output="$(
-        "$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/$_files_link_file_name"
-    )"
+    _found_link_script=0
+    for _link_script_path in "$_program_path"/*; do
+        [ -f "$_link_script_path" ] || continue
+        case ".${_link_script_path##*/}." in
+            *.files_link.*) ;;
+            *) continue ;;
+        esac
+        _found_link_script=1
+        _script_output="$("$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_link_script_path")"
 
-    while read -r _file_link_line; do
-        _link_path="$_file_link_line"
-        _link_dirname="$(dirname "$_link_path")"
-        _link_name="$(basename "$_link_path")"
-        _src_file_path="$_program_path/files/$_link_name"
+        while IFS= read -r _file_link_line; do
+            [ -n "$_file_link_line" ] || continue
+            case "$_file_link_line" in
+                *" -> "*)
+                    _src_rel="${_file_link_line%% -> *}"
+                    _link_path="${_file_link_line#* -> }"
+                    _link_name="$(basename "$_link_path")"
+                    _backup_rel="$_src_rel"
+                    ;;
+                *)
+                    _link_path="$_file_link_line"
+                    _link_name="$(basename "$_link_path")"
+                    _src_rel="$_link_name"
+                    _backup_rel="$_link_name"
+                    ;;
+            esac
+            _src_file_path="$_program_path/files/$_src_rel"
+            if [ ! -r "$_src_file_path" ] && [ -r "${_src_file_path}.private" ]; then
+                _src_file_path="${_src_file_path}.private"
+            fi
+            _link_dirname="$(dirname "$_link_path")"
 
-        if [ ! -r "$_src_file_path" ]; then
-            printf "%s\n%s\n%s\n\n" \
-                "Source file not found. Can't link." \
-                "Source: $(_style "$_src_file_path" fg_underline)" \
-                "To:     $(_style "$_link_path" fg_underline)"
-            continue
-        fi
-
-        if [ -r "$_link_path" ] || [ -L "$_link_path" ]; then
-            if _confirm "File $(_style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-                _backup_dir="$_program_path/backup"
-                _backup_file_path="$_backup_dir/$_link_name"
-                
-                mkdir -p "$_backup_dir"
-                if mv "$_link_path" "$_backup_file_path"; then
-                    :
-                else
-                    printf "Backup failed. Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
-                    continue
-                fi
-            else
-                printf "Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
+            if [ ! -r "$_src_file_path" ]; then
+                printf "%s\n%s\n%s\n\n" \
+                    "Source file not found. Can't link." \
+                    "Source: $(_style "$_src_file_path" fg_underline)" \
+                    "To:     $(_style "$_link_path" fg_underline)"
                 continue
             fi
-        fi
 
-        printf "%s\n%s\n\n" \
-            "Source: $_src_file_path" \
-            "To:     $_link_path"
-        
-        if ln -s "$_src_file_path" "$_link_path"; then
-            printf "Success linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
-        else
-            cat "$_backup_file_path" > "$_link_path"
-            printf "Failed linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
-        fi
+            if [ -L "$_link_path" ] && [ "$(readlink "$_link_path")" = "$_src_file_path" ]; then
+                printf "Already linked: %s\n\n" "$(_style "$_link_path" fg_underline)"
+                continue
+            fi
 
-    done <<EOF
-$_files_link_output
+            _backup_file_path=""
+            if [ -r "$_link_path" ] || [ -L "$_link_path" ]; then
+                if _confirm "File $(_style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
+                    _backup_dir="$_program_path/backup"
+                    _backup_file_path="$_backup_dir/$_backup_rel"
+                    
+                    mkdir -p "$(dirname "$_backup_file_path")"
+                    if mv "$_link_path" "$_backup_file_path"; then
+                        :
+                    else
+                        printf "Backup failed. Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
+                        continue
+                    fi
+                else
+                    printf "Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
+                    continue
+                fi
+            fi
+
+            printf "%s\n%s\n\n" \
+                "Source: $_src_file_path" \
+                "To:     $_link_path"
+            
+            mkdir -p "$_link_dirname"
+            if ln -s "$_src_file_path" "$_link_path"; then
+                printf "Success linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
+            else
+                if [ -n "$_backup_file_path" ] && [ -r "$_backup_file_path" ]; then
+                    cat "$_backup_file_path" > "$_link_path"
+                fi
+                printf "Failed linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
+            fi
+
+        done <<EOF
+$_script_output
 EOF
+    done
+
+    if [ "$_found_link_script" -eq 0 ]; then
+        _throw 1 "No files_link script found in $_program_path"
+    fi
 done <<EOF
 $_program_paths
 EOF
