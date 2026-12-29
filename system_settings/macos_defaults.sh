@@ -24,10 +24,13 @@ defaults -currentHost write -g "com.apple.trackpad.threeFingerDragGesture" -bool
 defaults write com.apple.AppleMultitouchTrackpad TrackpadThreeFingerTapGesture -int 0
 defaults -currentHost write -g "com.apple.trackpad.threeFingerTapGesture" -int 0
 
-# # AppleMultitouchTrackpad - Click and Secondary Click
-# defaults write com.apple.AppleMultitouchTrackpad Clicking -bool true
-# defaults write com.apple.AppleMultitouchTrackpad TrackpadRightClick -bool false
-# defaults write com.apple.AppleMultitouchTrackpad TrackpadCornerSecondaryClick -bool false
+# SystemSettings > Trackpad > Point & Click > Tap to click & Secondary click (two fingers)
+defaults write com.apple.AppleMultitouchTrackpad Clicking -bool true
+defaults write com.apple.AppleMultitouchTrackpad TrackpadRightClick -bool true
+defaults write com.apple.AppleMultitouchTrackpad TrackpadCornerSecondaryClick -int 0
+
+defaults -currentHost write -g "com.apple.mouse.tapBehavior" -int 1
+defaults -currentHost write -g "com.apple.trackpad.enableSecondaryClick" -bool true
 
 # # AppleMultitouchTrackpad - Navigation
 # defaults write com.apple.AppleMultitouchTrackpad TrackpadFiveFingerPinchGesture -int 2
