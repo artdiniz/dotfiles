@@ -20,7 +20,8 @@ _files_modify_output="$(
 	"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/files_modify.sh"
 )"
 
-while read -r _files_modify_line; do
+while IFS= read -r _files_modify_line; do
+	[ -n "$_files_modify_line" ] || continue
 	if [ ! -r "$_files_modify_line" ]; then
 		printf "%s\n\n" "Target file not found: $(_style "$_files_modify_line" fg_underline)"
 		continue
@@ -30,7 +31,8 @@ while read -r _files_modify_line; do
 	_target_file_extension="$(file -b --mime-type "$_target_file_path" | sed 's/\//_/g')"
 	_src_files_paths="$(find "$_program_path/files/" -type f -name "$(basename "$_target_file_path")*")" 
 
-	while read -r _src_file_path; do
+	while IFS= read -r _src_file_path; do
+		[ -n "$_src_file_path" ] || continue
 		if [ ! -r "$_src_file_path" ]; then
 			printf "%s\n\n" "Source file not found. Can't get modifications from $(_style "$_src_file_path" fg_underline)"
 			continue
@@ -74,20 +76,23 @@ while read -r _files_modify_line; do
 		
 		if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
 			if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-				_backup_dir="$_program_path/backup"
+				_target_parent_name="$(basename "$(dirname "$_target_file_path")")"
+				_backup_dir="$_program_path/backup/$_target_parent_name"
 				_backup_file_path="$_backup_dir/$_target_file_name"
 				_backup_file_path_with_prop="$_backup_dir/$_target_file_name${_target_prop_path:+.}$_target_prop_path"
-				
+
 				mkdir -p "$_backup_dir"
 				cp "$_target_file_path" "$_backup_file_path"
-				"$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" > "$_backup_file_path_with_prop"
+				if _existing_prop_value="$("$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" 2>/dev/null || exit $?)"; then
+					printf '%s\n' "$_existing_prop_value" > "$_backup_file_path_with_prop"
+				fi
 			else
 				_log printf 'Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
 				continue
 			fi
 		fi
 
-		if _modified_content="$("$_files_mod_handler" write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")")"; then
+		if _modified_content="$("$_files_mod_handler" write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" || exit $?)"; then
 			printf '%s\n' "$_modified_content" > "$_target_file_path"
 			_log printf 'Success modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
 		else

@@ -98,7 +98,9 @@ _new_selected_options="$(
 )"
 
 if [ $_stop -eq 0 ]; then
-	printf '%b' "$_selected_options"
+	if [ -n "$_selected_options" ]; then
+		printf '%s\n' "$_selected_options"
+	fi
 	exit 0
 elif [ -n "$_old_selected_options" ] && [ -n "$_new_selected_options" ]; then
 	_selected_options="$_old_selected_options$_nl$_new_selected_options"

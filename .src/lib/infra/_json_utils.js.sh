@@ -55,12 +55,10 @@ function readJSONPrimitiveValue(options, jsonString = "", propPath = "") {
     const searchedPath = []
     for(const pathProp of path) {
         searchedPath.push(pathProp)
-        if(!(pathProp in resultJSON)) {
-            resultJSON = resultJSON[pathProp] = undefined
-            continue
-            // const pathString = searchedPath.join('.')
-            // console.error(`${pathString} doesn't exist on the provided JSON`)
-            // return 127
+        if (resultJSON === null || typeof resultJSON !== 'object' || !Object.prototype.hasOwnProperty.call(resultJSON, pathProp)) {
+            const pathString = searchedPath.join('.')
+            console.error(`${pathString} doesn't exist on the provided JSON`)
+            return 127
         }
         resultJSON = resultJSON[pathProp]
     }
@@ -77,6 +75,7 @@ function readJSONPrimitiveValue(options, jsonString = "", propPath = "") {
     }
 
     console.log(resultJSONString)
+    return 0
 }
 
 function readJSONParsedValue(options, jsonString = "", propPath = "") {
@@ -95,29 +94,23 @@ function readJSONParsedValue(options, jsonString = "", propPath = "") {
     const searchedPath = []
     for(const pathProp of path) {
         searchedPath.push(pathProp)
-        if(!(pathProp in resultJSON)) {
-            resultJSON = resultJSON[pathProp] = undefined
-            continue
-            // const pathString = searchedPath.join('.')
-            // console.error(`${pathString} doesn't exist on the provided JSON`)
-            // return 127
+        if (resultJSON === null || typeof resultJSON !== 'object' || !Object.prototype.hasOwnProperty.call(resultJSON, pathProp)) {
+            const pathString = searchedPath.join('.')
+            console.error(`${pathString} doesn't exist on the provided JSON`)
+            return 127
         }
         resultJSON = resultJSON[pathProp]
     }
 
     let resultJSONString
     try {
-        const isPrimitiveResult = typeof resultJSON !== 'object'
-        
-        const resultJSONAsObject = isPrimitiveResult
-            ? resultJSON
-            : JSON.parse(resultJSON)
-        
-        resultJSONString = isPrimitiveResult
-            ? `${resultJSON}`
-            : options.isBeautifull
-                ? JSON.stringify(resultJSONAsObject, null, 2)
-                : JSON.stringify(resultJSONAsObject)
+        if (resultJSON === null || typeof resultJSON !== 'object') {
+            resultJSONString = `${resultJSON}`
+        } else {
+            resultJSONString = options.isBeautifull
+                ? JSON.stringify(resultJSON, null, 2)
+                : JSON.stringify(resultJSON)
+        }
     } catch (error) {
         const pathString = searchedPath.join('.')
         console.error(`Invalid JSON result for prop path ${pathString}`)
@@ -125,6 +118,7 @@ function readJSONParsedValue(options, jsonString = "", propPath = "") {
     }
 
     console.log(resultJSONString)
+    return 0
 }
 
 function writeJSONValue(options, jsonString = "", propPath = "", propValue = undefined) {
@@ -139,18 +133,30 @@ function writeJSONValue(options, jsonString = "", propPath = "", propValue = und
         return 126
     }
 
+    if (path.length === 0) {
+        console.error('Property path cannot be empty')
+        return 128
+    }
+
+    if (json === null || typeof json !== 'object') {
+        console.error('Root JSON value is not an object')
+        return 128
+    }
+
     let resultJSON = json
     const searchedPath = []
 
     for(let i = 0 ; i < (path.length - 1); i++) {
         const pathProp = path[i]
         searchedPath.push(pathProp)
-        if(!(pathProp in resultJSON)) {
+        if (!Object.prototype.hasOwnProperty.call(resultJSON, pathProp)) {
             resultJSON = resultJSON[pathProp] = {}
             continue
-            // const pathString = searchedPath.join('.')
-            // console.error(`${pathString} doesn't exist on the provided JSON`)
-            // return 126
+        }
+        if (resultJSON[pathProp] === null || typeof resultJSON[pathProp] !== 'object') {
+            const pathString = searchedPath.join('.')
+            console.error(`${pathString} is not an object on the provided JSON`)
+            return 128
         }
         resultJSON = resultJSON[pathProp]
     }
@@ -165,7 +171,7 @@ function writeJSONValue(options, jsonString = "", propPath = "", propValue = und
             return 127
         }
     } else {
-        resultJSON[toWriteProp] = undefined
+        delete resultJSON[toWriteProp]
     }
 
     let resultJSONString
@@ -178,4 +184,5 @@ function writeJSONValue(options, jsonString = "", propPath = "", propValue = und
     }
 
     console.log(resultJSONString)
+    return 0
 }

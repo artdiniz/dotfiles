@@ -1,1 +1,0 @@
-open "https://arc.net/"
