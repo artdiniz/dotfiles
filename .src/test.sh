@@ -35,7 +35,7 @@ _OVERALL_RC=0
 # 1. Static analysis (plain shellcheck using .shellcheckrc shell=sh)
 if command -v shellcheck >/dev/null 2>&1; then
 	printf '=== shellcheck ===\n'
-	_sc_list="$(git -C "$_REPO_ROOT" ls-files -co --exclude-standard -- '.src/*.sh' 'programs/*.sh' 'shell/*.sh')"
+	_sc_list="$(git -C "$_REPO_ROOT" ls-files -co --exclude-standard -- 'install.sh' '.src/*.sh' 'programs/*.sh' 'shell/*.sh')"
 	if (
 		cd "$_REPO_ROOT"
 		set -- programs/.dotfiles/files/dotfiles
@@ -43,6 +43,7 @@ if command -v shellcheck >/dev/null 2>&1; then
 			case "$_sc_file" in
 				''|*.js.sh) continue ;;
 			esac
+			[ -f "$_sc_file" ] || continue
 			set -- "$@" "$_sc_file"
 		done <<EOF
 $_sc_list

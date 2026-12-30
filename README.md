@@ -1,5 +1,13 @@
 # artdiniz dotfiles
 
+## Install
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/artdiniz/dotfiles/master/install.sh | sh
+```
+
+Previews the default clone path (`~/workspace/artdiniz/dotfiles`, press `y` to edit or Enter to confirm), installs Xcode CLT on macOS if `git` is missing, clones the repo, and runs `programs/.dotfiles/install.sh` (with an optional git/SSH profile setup). Override the default path via `DOTFILES_DIR`.
+
 
 # `programs*/<program_name>` folders
 

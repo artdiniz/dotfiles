@@ -1,7 +1,10 @@
 #!/usr/bin/env dotfiles
 
 _scripts_prefix="$1"
-_program_name="$2"
+_program_name="${2:-}"
+if [ -z "$_program_name" ]; then
+    _throw 1 "Missing program name"
+fi
 
 
 _program_path="$_program_name"

@@ -1,8 +1,6 @@
 #!/usr/bin/env dotfiles
 # shellcheck disable=SC2088,SC2016
 
-_SCRIPT_PATH="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-
 _git_env_name=""
 _git_user_name=""
 _git_user_email=""
@@ -14,9 +12,9 @@ _prompt_and_confirm "Your name:" _git_user_name
 _prompt_and_confirm "Your email (prefer github's noreply email):" _git_user_email
 _prompt_and_confirm "SSH key path (optional, e.g. ~/.ssh/${_git_env_name}_ed25519):" _git_ssh_key
 
-_env_file="$_SCRIPT_PATH/files/$_git_env_name/.gitconfig.private"
-_envs_file="$_SCRIPT_PATH/files/.gitconfig_envs.private"
-_links_file="$_SCRIPT_PATH/files_link.private.sh"
+_env_file="$_DOTFILES_DIR/programs/git/files/$_git_env_name/.gitconfig.private"
+_envs_file="$_DOTFILES_DIR/programs/git/files/.gitconfig_envs.private"
+_links_file="$_DOTFILES_DIR/programs/git/files_link.private.sh"
 
 mkdir -p "$(dirname "$_env_file")"
 _create_and_write_file "$_env_file" <<-GIT_CONFIG
@@ -28,6 +26,21 @@ _create_and_write_file "$_env_file" <<-GIT_CONFIG
 GIT_CONFIG
 
 if [ -n "$_git_ssh_key" ]; then
+	_git_ssh_key_path="$_git_ssh_key"
+	case "$_git_ssh_key_path" in
+		"~") _git_ssh_key_path="$HOME" ;;
+		"~/"*) _git_ssh_key_path="$HOME/${_git_ssh_key_path#"~/"}" ;;
+	esac
+	if [ ! -f "$_git_ssh_key_path" ]; then
+		if _confirm "SSH key not found at $_git_ssh_key. Generate it now?" "y"; then
+			# shellcheck disable=SC2174
+			mkdir -p -m 700 "$(dirname -- "$_git_ssh_key_path")"
+			ssh-keygen -t ed25519 -C "$_git_user_email" -f "$_git_ssh_key_path" < /dev/tty
+			printf "\nPublic key (%s.pub):\n" "$_git_ssh_key"
+			cat "${_git_ssh_key_path}.pub"
+			printf "\nAdd it to GitHub: https://github.com/settings/ssh/new\n\n"
+		fi
+	fi
 	git config --file "$_env_file" core.sshCommand "ssh -i $_git_ssh_key -o IdentitiesOnly=yes"
 fi
 

@@ -1473,34 +1473,52 @@ test_dotfiles_help_and_declarative_run_flag() {
 
 test_git_postinstall_includeif_e2e() {
 	local _fake_home="$_TEST_DIR/fake_git_home"
-	local _fake_prog="$_TEST_DIR/fake_git_program"
+	local _fake_repo="$_TEST_DIR/fake_git_repo"
+	local _fake_prog="$_fake_repo/programs/git"
 	local _saved_home="$HOME"
+	local _saved_dotfiles_bin="$_DOTFILES_BIN"
 	local _postinstall="$_fake_prog/postinstall.sh"
-	mkdir -p "$_fake_home" "$_fake_prog/files"
+	mkdir -p "$_fake_home" "$_fake_prog/files" "$_fake_repo/programs/.dotfiles/files"
+	cp -R "$_REPO_ROOT/.src" "$_fake_repo/.src"
+	cp "$_REPO_ROOT/programs/.dotfiles/files/dotfiles" "$_fake_repo/programs/.dotfiles/files/dotfiles"
 	cp "$_REPO_ROOT/programs/git/postinstall.sh" "$_fake_prog/postinstall.sh"
 	cp "$_REPO_ROOT/programs/git/files_link.sh" "$_fake_prog/files_link.sh"
 	cp "$_REPO_ROOT/programs/git/files/.gitconfig" "$_fake_prog/files/.gitconfig"
-	chmod +x "$_fake_prog/postinstall.sh" "$_fake_prog/files_link.sh"
+	chmod +x "$_fake_repo/programs/.dotfiles/files/dotfiles" "$_fake_prog/postinstall.sh" "$_fake_prog/files_link.sh"
 
+	_DOTFILES_BIN="$_fake_repo/programs/.dotfiles/files/dotfiles"
 	export HOME="$_fake_home"
 
-	# Run 1: personal (with SSH key)
+	# Run 1: personal (with SSH key generation)
 	_run_dotfiles_pty "$_postinstall" \
 		"Git env (" $'personal\n' "Confirm [y/N]" $'y\n' \
 		"Your name:" $'Personal User\n' "Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@personal.example\n' "Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'~/.ssh/personal_ed25519\n' "Confirm [y/N]" $'y\n'
+		"SSH key path (" $'~/.ssh/personal_ed25519\n' "Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'y\n' \
+		"Enter passphrase" $'\n' \
+		"Enter same passphrase" $'\n'
 	_assert_rc 0
 	_assert_stderr_empty
+	_assert_stdout_contains "https://github.com/settings/ssh/new"
+	if [ ! -f "$_fake_home/.ssh/personal_ed25519" ] || [ ! -f "$_fake_home/.ssh/personal_ed25519.pub" ]; then
+		_add_err "expected generated SSH key pair at $_fake_home/.ssh/personal_ed25519"
+	elif ! grep -q "user@personal.example" "$_fake_home/.ssh/personal_ed25519.pub"; then
+		_add_err "expected public key comment to contain user@personal.example"
+	fi
 
-	# Run 2: work (with distinct SSH key)
+	# Run 2: work (with distinct SSH key, decline generation)
 	_run_dotfiles_pty "$_postinstall" \
 		"Git env (" $'work\n' "Confirm [y/N]" $'y\n' \
 		"Your name:" $'Work User\n' "Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@work.example\n' "Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'~/.ssh/work_ed25519\n' "Confirm [y/N]" $'y\n'
+		"SSH key path (" $'~/.ssh/work_ed25519\n' "Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'n\n'
 	_assert_rc 0
 	_assert_stderr_empty
+	if [ -e "$_fake_home/.ssh/work_ed25519" ]; then
+		_add_err "expected SSH key NOT to be generated at $_fake_home/.ssh/work_ed25519"
+	fi
 
 	# Run 3: oss (empty SSH key)
 	_run_dotfiles_pty "$_postinstall" \
@@ -1519,6 +1537,7 @@ test_git_postinstall_includeif_e2e() {
 	_assert_stderr_contains "Git env name cannot be empty"
 
 	export HOME="$_saved_home"
+	_DOTFILES_BIN="$_saved_dotfiles_bin"
 
 	# Verify raw preview of files_link.private.sh contains no .private
 	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_fake_prog/files_link.private.sh"
@@ -1603,6 +1622,312 @@ test_git_postinstall_includeif_e2e() {
 	_check_git_cfg "$_r3" core.sshCommand ""
 }
 
+test_fresh_install_bootstrap_e2e() {
+	local _fresh_path="" _old_ifs="$IFS" _p
+	IFS=':'
+	for _p in $PATH; do
+		if [ -n "$_p" ] && [ ! -x "$_p/dotfiles" ]; then
+			_fresh_path="${_fresh_path:+${_fresh_path}:}$_p"
+		fi
+	done
+	IFS="$_old_ifs"
+
+	# 1. .src/install.sh without dotfiles on PATH and missing program arg
+	_run_clean env PATH="$_fresh_path" "$_REPO_ROOT/.src/install.sh"
+	_assert_rc 1
+	_assert_stderr_contains "[ERROR]"
+	_assert_stderr_contains "Missing program name"
+
+	# Build an isolated fixture git repo from the working tree
+	local _fixture_repo="$_TEST_DIR/fixture_repo"
+	local _fixture_git_home="$_TEST_DIR/fixture_git_home"
+	mkdir -p "$_fixture_repo/programs/git/files" "$_fixture_git_home"
+	cp "$_REPO_ROOT/install.sh" "$_fixture_repo/install.sh"
+	chmod +x "$_fixture_repo/install.sh"
+	cp -R "$_REPO_ROOT/.src" "$_fixture_repo/.src"
+	cp -R "$_REPO_ROOT/programs/.dotfiles" "$_fixture_repo/programs/.dotfiles"
+	cp "$_REPO_ROOT/programs/git/.terminal_env" "$_fixture_repo/programs/git/.terminal_env"
+	cp "$_REPO_ROOT/programs/git/files_link.sh" "$_fixture_repo/programs/git/files_link.sh"
+	cp "$_REPO_ROOT/programs/git/postinstall.sh" "$_fixture_repo/programs/git/postinstall.sh"
+	cp "$_REPO_ROOT/programs/git/files/.gitconfig" "$_fixture_repo/programs/git/files/.gitconfig"
+	cp -R "$_REPO_ROOT/shell" "$_fixture_repo/shell"
+
+	env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM HOME="$_fixture_git_home" \
+		git -C "$_fixture_repo" init -q -b master
+	env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM HOME="$_fixture_git_home" \
+		git -C "$_fixture_repo" add -A
+	env -u GIT_CONFIG_GLOBAL -u GIT_CONFIG_NOSYSTEM HOME="$_fixture_git_home" \
+		git -C "$_fixture_repo" -c user.name=Test -c user.email=test@example.com -c commit.gpgsign=false commit -q -m fixture
+
+	_run_piped_install_pty() {
+		local _fake_home="$1" _override_dir="$2" _run_path="$3"
+		shift 3
+		local _out_f="$_TEST_DIR/_last.out"
+		local _err_f="$_TEST_DIR/_last.err"
+		_LAST_RC=0
+		_LAST_OUT=""
+		_LAST_ERR=""
+		_LAST_RC="$(python3 - "$_ACTIVE_SHELL_BIN" "$_REPO_ROOT/install.sh" "$_out_f" "$_err_f" "$_fake_home" "$_run_path" "$_fixture_repo" "$_override_dir" "$_TEST_SHELL" "$@" <<-'PYEOF'
+import fcntl, os, pty, select, subprocess, sys, termios, time
+
+shell_bin, script_path, out_f, err_f, fake_home, fresh_path, fixture_repo, override_dir, test_shell = sys.argv[1:10]
+args = sys.argv[10:]
+pairs = [(args[i].encode(), args[i + 1].encode()) for i in range(0, len(args), 2)]
+
+with open(script_path, "rb") as f:
+    script_bytes = f.read()
+
+env = os.environ.copy()
+for k in (
+    "_TRAP_ERROR_FILE",
+    "_DOTFILES_ROOT_PID",
+    "_DOTFILES_IS_ROOT_PROCESS",
+    "BASH_ENV",
+    "DOTFILES_ENV_FILE",
+    "_DOTFILES_CALLER_VARS_FILE",
+    "_DOTFILES_STRICT_MODE",
+    "_DOTFILES_SHELL",
+    "DOTFILES_DIR",
+    "DOTFILES_REPO",
+):
+    env.pop(k, None)
+env["HOME"] = fake_home
+env["PATH"] = fresh_path
+env["DOTFILES_REPO"] = fixture_repo
+env["GIT_CONFIG_NOSYSTEM"] = "1"
+env.pop("GIT_CONFIG_GLOBAL", None)
+if override_dir:
+    env["DOTFILES_DIR"] = override_dir
+if test_shell:
+    env["_DOTFILES_SHELL"] = test_shell
+
+master, slave = pty.openpty()
+
+def setup_ctty():
+    os.setsid()
+    fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+
+p = subprocess.Popen(
+    [shell_bin],
+    stdin=subprocess.PIPE,
+    stdout=slave,
+    stderr=subprocess.PIPE,
+    env=env,
+    preexec_fn=setup_ctty,
+    close_fds=True,
+)
+os.close(slave)
+
+p.stdin.write(script_bytes)
+p.stdin.close()
+
+out_buf = b""
+err_buf = b""
+scan_pos = 0
+step = 0
+deadline = time.time() + 15.0
+open_fds = [master, p.stderr]
+
+while open_fds and time.time() < deadline:
+    r, _, _ = select.select(open_fds, [], [], 0.05)
+    if not r:
+        if p.poll() is not None and master in open_fds:
+            r2, _, _ = select.select(open_fds, [], [], 0.02)
+            if not r2:
+                break
+            r = r2
+        else:
+            continue
+    for fd in list(r):
+        try:
+            chunk = os.read(fd, 4096) if fd == master else p.stderr.read1(4096)
+        except OSError:
+            chunk = b""
+        if not chunk:
+            open_fds.remove(fd)
+            continue
+        if fd == master:
+            out_buf += chunk
+            while step < len(pairs):
+                exp_b, send_b = pairs[step]
+                idx = out_buf.find(exp_b, scan_pos)
+                if idx == -1:
+                    break
+                os.write(master, send_b)
+                scan_pos = idx + len(exp_b)
+                step += 1
+        else:
+            err_buf += chunk
+
+try:
+    os.close(master)
+except OSError:
+    pass
+
+if p.poll() is None:
+    p.kill()
+rc = p.wait()
+err_buf += p.stderr.read()
+
+with open(out_f, "wb") as f:
+    f.write(out_buf)
+with open(err_f, "wb") as f:
+    f.write(err_buf)
+sys.stdout.write(str(rc))
+PYEOF
+)"
+		IFS='' read -r -d '' _LAST_OUT < "$_out_f" || true
+		IFS='' read -r -d '' _LAST_ERR < "$_err_f" || true
+	}
+
+	_assert_install_links() {
+		local _home="$1" _repo_real="$2" _pair _lp _exp _act
+		for _pair in \
+			".dotfiles/bin/dotfiles:programs/.dotfiles/files/dotfiles" \
+			".bash_profile:shell/bash/files/.bash_profile" \
+			".bashrc:shell/bash/files/.bashrc" \
+			".zprofile:shell/zsh/files/.zprofile" \
+			".zshenv:shell/zsh/files/.zshenv" \
+			".zshrc:shell/zsh/files/.zshrc"
+		do
+			_lp="$_home/${_pair%%:*}"
+			_exp="$_repo_real/${_pair#*:}"
+			if [ ! -L "$_lp" ]; then
+				_add_err "expected symlink at $_lp"
+				continue
+			fi
+			_act="$(readlink "$_lp")"
+			if [ "$_act" != "$_exp" ]; then
+				_add_err "symlink $_lp expected target [$_exp], got [$_act]"
+			fi
+		done
+	}
+
+	# 2. Default path accepted with Enter, decline git setup
+	local _home_def="$_TEST_DIR/fake_home_default"
+	mkdir -p "$_home_def"
+	_run_piped_install_pty "$_home_def" "" "$_fresh_path" \
+		"Edit path? [y/N]" $'\n' \
+		"Set up git profile now?" $'\n'
+	_assert_rc 0
+	_assert_stderr_not_contains "[ERROR]"
+	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
+	_assert_stderr_not_contains "No such file or directory"
+	local _def_repo="$_home_def/workspace/artdiniz/dotfiles"
+	if [ ! -f "$_def_repo/programs/.dotfiles/install.sh" ]; then
+		_add_err "expected cloned install.sh at $_def_repo/programs/.dotfiles/install.sh"
+	else
+		local _def_repo_real
+		_def_repo_real="$(CDPATH='' cd -P "$_def_repo" && pwd)"
+		if [ ! -L "$_home_def/.dotfiles/src" ]; then
+			_add_err "expected symlink at $_home_def/.dotfiles/src"
+		elif [ "$(readlink "$_home_def/.dotfiles/src")" != "$_def_repo_real" ]; then
+			_add_err "expected $_home_def/.dotfiles/src -> $_def_repo_real, got $(readlink "$_home_def/.dotfiles/src")"
+		fi
+		_assert_install_links "$_home_def" "$_def_repo_real"
+	fi
+
+	# 3. Edit path via 'y' -> ~/.dotfiles/src, accept git setup + SSH key gen (verifies self-deletion guard)
+	local _home_edit="$_TEST_DIR/fake_home_edit"
+	mkdir -p "$_home_edit"
+	_run_piped_install_pty "$_home_edit" "" "$_fresh_path" \
+		"Edit path? [y/N]" $'y\n' \
+		"Dotfiles directory (" $'~/.dotfiles/src\n' \
+		"Edit path? [y/N]" $'\n' \
+		"Set up git profile now?" $'y\n' \
+		"Git env (" $'personal\n' \
+		"Confirm [y/N]" $'y\n' \
+		"Your name:" $'Personal User\n' \
+		"Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@personal.example\n' \
+		"Confirm [y/N]" $'y\n' \
+		"SSH key path (" $'~/.ssh/personal_ed25519\n' \
+		"Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'y\n' \
+		"Enter passphrase" $'\n' \
+		"Enter same passphrase" $'\n'
+	_assert_rc 0
+	_assert_stderr_not_contains "[ERROR]"
+	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
+	_assert_stderr_not_contains "No such file or directory"
+	local _edit_repo="$_home_edit/.dotfiles/src"
+	if [ ! -d "$_edit_repo" ] || [ -L "$_edit_repo" ]; then
+		_add_err "expected real directory at $_edit_repo"
+	elif [ ! -f "$_edit_repo/programs/.dotfiles/install.sh" ]; then
+		_add_err "expected install.sh preserved at $_edit_repo/programs/.dotfiles/install.sh"
+	else
+		local _edit_repo_real
+		_edit_repo_real="$(CDPATH='' cd -P "$_edit_repo" && pwd)"
+		_assert_install_links "$_home_edit" "$_edit_repo_real"
+		if [ ! -f "$_home_edit/.ssh/personal_ed25519" ] || [ ! -f "$_home_edit/.ssh/personal_ed25519.pub" ]; then
+			_add_err "expected generated SSH key pair at $_home_edit/.ssh/personal_ed25519"
+		fi
+		local _gpair _glp _gexp _gact
+		for _gpair in \
+			".gitconfig:programs/git/files/.gitconfig" \
+			".gitconfig_envs:programs/git/files/.gitconfig_envs.private" \
+			"workspace/personal/.gitconfig:programs/git/files/personal/.gitconfig.private"
+		do
+			_glp="$_home_edit/${_gpair%%:*}"
+			_gexp="$_edit_repo_real/${_gpair#*:}"
+			if [ ! -L "$_glp" ]; then
+				_add_err "expected symlink at $_glp"
+				continue
+			fi
+			_gact="$(readlink "$_glp")"
+			if [ "$_gact" != "$_gexp" ]; then
+				_add_err "symlink $_glp expected target [$_gexp], got [$_gact]"
+			fi
+		done
+	fi
+
+	# 4. Existing non-dotfiles directory rejected
+	local _home_conflict="$_TEST_DIR/fake_home_conflict"
+	mkdir -p "$_home_conflict/existing_dir"
+	_run_piped_install_pty "$_home_conflict" "$_home_conflict/existing_dir" "$_fresh_path" \
+		"Edit path? [y/N]" $'\n'
+	_assert_rc 1
+	_assert_stderr_contains "already exists and is not a dotfiles repo"
+
+	# 5. Missing git triggers macOS Xcode CLT prompt and fails cleanly on Linux
+	local _real_git
+	_real_git="$(command -v git)"
+	local _clt_flag="$_TEST_DIR/clt_installed"
+	local _fake_bin_macos="$_TEST_DIR/fake_bin_macos"
+	mkdir -p "$_fake_bin_macos"
+	printf '#!/bin/sh\necho Darwin\n' > "$_fake_bin_macos/uname"
+	printf '#!/bin/sh\nif [ "${1:-}" = "-p" ]; then [ -f "%s" ]; exit $?; fi\nif [ "${1:-}" = "--install" ]; then touch "%s"; exit 0; fi\nexit 1\n' "$_clt_flag" "$_clt_flag" > "$_fake_bin_macos/xcode-select"
+	printf '#!/bin/sh\nif [ -f "%s" ]; then exec "%s" "$@"; fi\nexit 1\n' "$_clt_flag" "$_real_git" > "$_fake_bin_macos/git"
+	chmod +x "$_fake_bin_macos/uname" "$_fake_bin_macos/xcode-select" "$_fake_bin_macos/git"
+
+	local _home_clt="$_TEST_DIR/fake_home_clt"
+	mkdir -p "$_home_clt"
+	_run_piped_install_pty "$_home_clt" "" "$_fake_bin_macos:$_fresh_path" \
+		"Edit path? [y/N]" $'\n' \
+		"Finish installing Xcode Command Line Tools" $'\n' \
+		"Set up git profile now?" $'\n'
+	_assert_rc 0
+	if [ ! -f "$_clt_flag" ]; then
+		_add_err "expected xcode-select --install to be invoked on Darwin when git is missing"
+	fi
+	if [ ! -f "$_home_clt/workspace/artdiniz/dotfiles/programs/.dotfiles/install.sh" ]; then
+		_add_err "expected cloned install.sh at $_home_clt/workspace/artdiniz/dotfiles/programs/.dotfiles/install.sh"
+	fi
+
+	local _fake_bin_linux="$_TEST_DIR/fake_bin_linux"
+	mkdir -p "$_fake_bin_linux"
+	printf '#!/bin/sh\necho Linux\n' > "$_fake_bin_linux/uname"
+	printf '#!/bin/sh\nexit 1\n' > "$_fake_bin_linux/git"
+	chmod +x "$_fake_bin_linux/uname" "$_fake_bin_linux/git"
+
+	local _home_nogit="$_TEST_DIR/fake_home_nogit"
+	mkdir -p "$_home_nogit"
+	_run_piped_install_pty "$_home_nogit" "" "$_fake_bin_linux:$_fresh_path" \
+		"Edit path? [y/N]" $'\n'
+	_assert_rc 1
+	_assert_stderr_contains "Error: git is required."
+}
+
 printf 'Running error-handling test suite (shell=%s bash_major=%s bin=%s)\n\n' "$_ACTIVE_SHELL_KIND" "$_ACTIVE_BASH_MAJOR" "$_ACTIVE_SHELL_BIN"
 
 _run_test "1.1 top-level false" test_top_level_false
@@ -1673,6 +1998,7 @@ _run_test "9.11 _prompt_and_confirm special default and invalid var name" test_p
 _run_test "9.12 _create_string_var handles empty stdin" test_create_string_var_empty_stdin
 _run_test "9.13 dotfiles --help and declarative --run dispatch" test_dotfiles_help_and_declarative_run_flag
 _run_test "9.14 programs/git/postinstall.sh source-of-truth & files_link e2e" test_git_postinstall_includeif_e2e
+_run_test "9.15 fresh install bootstrap & root install.sh PTY e2e" test_fresh_install_bootstrap_e2e
 
 _run_test "10.1 no leaked temp runtime files" test_no_tmp_leaks
 

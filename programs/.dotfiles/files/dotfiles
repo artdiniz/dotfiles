@@ -12,6 +12,12 @@ done
 
 _DOTFILES_DIR="$(CDPATH='' cd -P "$(dirname "$_self")/../../.." && pwd)"
 
+_dotfiles_bin_dir="$_DOTFILES_DIR/programs/.dotfiles/files"
+case ":$PATH:" in
+    *":$_dotfiles_bin_dir:"*) ;;
+    *) PATH="$_dotfiles_bin_dir:$PATH"; export PATH ;;
+esac
+
 _shell=""
 if [ -n "${_DOTFILES_SHELL:-}" ] && [ -x "$_DOTFILES_SHELL" ]; then
     _shell="$_DOTFILES_SHELL"
