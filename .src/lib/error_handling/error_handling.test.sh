@@ -1476,9 +1476,20 @@ test_git_postinstall_includeif_e2e() {
 	local _fake_repo="$_TEST_DIR/fake_git_repo"
 	local _fake_prog="$_fake_repo/programs/git"
 	local _saved_home="$HOME"
+	local _saved_path="$PATH"
 	local _saved_dotfiles_bin="$_DOTFILES_BIN"
+	local _had_ssh_auth_sock=0 _saved_ssh_auth_sock=""
+	if [ -n "${SSH_AUTH_SOCK+x}" ]; then
+		_had_ssh_auth_sock=1
+		_saved_ssh_auth_sock="$SSH_AUTH_SOCK"
+	fi
 	local _postinstall="$_fake_prog/postinstall.sh"
-	mkdir -p "$_fake_home" "$_fake_prog/files" "$_fake_repo/programs/.dotfiles/files"
+	local _fake_ssh_macos_bin="$_TEST_DIR/fake_ssh_macos_bin"
+	local _ssh_add_log="$_TEST_DIR/ssh_add.log"
+	mkdir -p "$_fake_home" "$_fake_prog/files" "$_fake_repo/programs/.dotfiles/files" "$_fake_ssh_macos_bin"
+	printf '#!/bin/sh\necho Darwin\n' > "$_fake_ssh_macos_bin/uname"
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$_ssh_add_log" > "$_fake_ssh_macos_bin/ssh-add"
+	chmod +x "$_fake_ssh_macos_bin/uname" "$_fake_ssh_macos_bin/ssh-add"
 	cp -R "$_REPO_ROOT/.src" "$_fake_repo/.src"
 	cp "$_REPO_ROOT/programs/.dotfiles/files/dotfiles" "$_fake_repo/programs/.dotfiles/files/dotfiles"
 	cp "$_REPO_ROOT/programs/git/postinstall.sh" "$_fake_prog/postinstall.sh"
@@ -1488,13 +1499,14 @@ test_git_postinstall_includeif_e2e() {
 
 	_DOTFILES_BIN="$_fake_repo/programs/.dotfiles/files/dotfiles"
 	export HOME="$_fake_home"
+	export PATH="$_fake_ssh_macos_bin:$_saved_path"
 
-	# Run 1: personal (with SSH key generation)
+	# Run 1: personal (with SSH key generation, empty passphrase skips ssh-add)
 	_run_dotfiles_pty "$_postinstall" \
 		"Git env (" $'personal\n' "Confirm [y/N]" $'y\n' \
 		"Your name:" $'Personal User\n' "Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@personal.example\n' "Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'~/.ssh/personal_ed25519\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path: (~/.ssh/personal_ed25519)" $'\n' "Confirm [y/N]" $'y\n' \
 		"Generate it now?" $'y\n' \
 		"Enter passphrase" $'\n' \
 		"Enter same passphrase" $'\n'
@@ -1506,26 +1518,30 @@ test_git_postinstall_includeif_e2e() {
 	elif ! grep -q "user@personal.example" "$_fake_home/.ssh/personal_ed25519.pub"; then
 		_add_err "expected public key comment to contain user@personal.example"
 	fi
+	if [ -f "$_ssh_add_log" ]; then
+		_add_err "expected ssh-add NOT to be invoked for empty-passphrase key"
+	fi
 
 	# Run 2: work (with distinct SSH key, decline generation)
 	_run_dotfiles_pty "$_postinstall" \
 		"Git env (" $'work\n' "Confirm [y/N]" $'y\n' \
 		"Your name:" $'Work User\n' "Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@work.example\n' "Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'~/.ssh/work_ed25519\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path: (~/.ssh/work_ed25519)" $'~/.ssh/work_custom_ed25519\n' "Confirm [y/N]" $'y\n' \
 		"Generate it now?" $'n\n'
 	_assert_rc 0
 	_assert_stderr_empty
-	if [ -e "$_fake_home/.ssh/work_ed25519" ]; then
-		_add_err "expected SSH key NOT to be generated at $_fake_home/.ssh/work_ed25519"
+	if [ -e "$_fake_home/.ssh/work_custom_ed25519" ]; then
+		_add_err "expected SSH key NOT to be generated at $_fake_home/.ssh/work_custom_ed25519"
 	fi
 
-	# Run 3: oss (empty SSH key)
+	# Run 3: oss (accept default SSH key, decline generation)
 	_run_dotfiles_pty "$_postinstall" \
 		"Git env (" $'oss\n' "Confirm [y/N]" $'y\n' \
 		"Your name:" $'OSS User\n' "Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@oss.example\n' "Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'\n' "Confirm [y/N]" $'y\n'
+		"SSH key path: (~/.ssh/oss_ed25519)" $'\n' "Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'n\n'
 	_assert_rc 0
 	_assert_stderr_empty
 
@@ -1536,7 +1552,63 @@ test_git_postinstall_includeif_e2e() {
 	_assert_stderr_contains "[ERROR]"
 	_assert_stderr_contains "Git env name cannot be empty"
 
+	# Run 5: secured (passphrase on macOS invokes ssh-add --apple-use-keychain and adds ssh options)
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'secured\n' "Confirm [y/N]" $'y\n' \
+		"Your name:" $'Secured User\n' "Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@secured.example\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path: (~/.ssh/secured_ed25519)" $'\n' "Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'y\n' \
+		"Enter passphrase" $'testpass123\n' \
+		"Enter same passphrase" $'testpass123\n'
+	_assert_rc 0
+	_assert_stderr_empty
+	if [ ! -f "$_ssh_add_log" ] || ! grep -qxF -- "--apple-use-keychain $_fake_home/.ssh/secured_ed25519" "$_ssh_add_log"; then
+		_add_err "expected ssh-add --apple-use-keychain $_fake_home/.ssh/secured_ed25519 to be called"
+	fi
+	local _secured_ssh_cmd
+	_secured_ssh_cmd="$(git config --file "$_fake_prog/files/secured/.gitconfig.private" core.sshCommand 2>/dev/null || true)"
+	if [ "$_secured_ssh_cmd" != "ssh -i ~/.ssh/secured_ed25519 -o IdentitiesOnly=yes -o AddKeysToAgent=yes -o UseKeychain=yes" ]; then
+		_add_err "unexpected secured core.sshCommand: [$_secured_ssh_cmd]"
+	fi
+
+	# Run 6: linux_sec (passphrase on Linux without SSH_AUTH_SOCK prints hint, skips ssh-add)
+	local _fake_ssh_linux_bin="$_TEST_DIR/fake_ssh_linux_bin"
+	local _ssh_add_linux_log="$_TEST_DIR/ssh_add_linux.log"
+	mkdir -p "$_fake_ssh_linux_bin"
+	printf '#!/bin/sh\necho Linux\n' > "$_fake_ssh_linux_bin/uname"
+	printf '#!/bin/sh\nprintf "%%s\\n" "$*" >> "%s"\n' "$_ssh_add_linux_log" > "$_fake_ssh_linux_bin/ssh-add"
+	chmod +x "$_fake_ssh_linux_bin/uname" "$_fake_ssh_linux_bin/ssh-add"
+	export PATH="$_fake_ssh_linux_bin:$_saved_path"
+	export SSH_AUTH_SOCK=""
+
+	_run_dotfiles_pty "$_postinstall" \
+		"Git env (" $'linux_sec\n' "Confirm [y/N]" $'y\n' \
+		"Your name:" $'Linux User\n' "Confirm [y/N]" $'y\n' \
+		"Your email (" $'user@linux.example\n' "Confirm [y/N]" $'y\n' \
+		"SSH key path: (~/.ssh/linux_sec_ed25519)" $'\n' "Confirm [y/N]" $'y\n' \
+		"Generate it now?" $'y\n' \
+		"Enter passphrase" $'testpass123\n' \
+		"Enter same passphrase" $'testpass123\n'
+	_assert_rc 0
+	_assert_stderr_empty
+	if [ -f "$_ssh_add_linux_log" ]; then
+		_add_err "expected ssh-add NOT to be invoked on Linux without SSH_AUTH_SOCK"
+	fi
+	_assert_stdout_contains 'eval "$(ssh-agent -s)" && ssh-add ~/.ssh/linux_sec_ed25519'
+	local _linux_ssh_cmd
+	_linux_ssh_cmd="$(git config --file "$_fake_prog/files/linux_sec/.gitconfig.private" core.sshCommand 2>/dev/null || true)"
+	if [ "$_linux_ssh_cmd" != "ssh -i ~/.ssh/linux_sec_ed25519 -o IdentitiesOnly=yes" ]; then
+		_add_err "unexpected linux_sec core.sshCommand: [$_linux_ssh_cmd]"
+	fi
+
 	export HOME="$_saved_home"
+	export PATH="$_saved_path"
+	if [ "$_had_ssh_auth_sock" -eq 1 ]; then
+		export SSH_AUTH_SOCK="$_saved_ssh_auth_sock"
+	else
+		unset SSH_AUTH_SOCK
+	fi
 	_DOTFILES_BIN="$_saved_dotfiles_bin"
 
 	# Verify raw preview of files_link.private.sh contains no .private
@@ -1615,11 +1687,11 @@ test_git_postinstall_includeif_e2e() {
 
 	_check_git_cfg "$_r2" user.name "Work User"
 	_check_git_cfg "$_r2" user.email "user@work.example"
-	_check_git_cfg "$_r2" core.sshCommand "ssh -i ~/.ssh/work_ed25519 -o IdentitiesOnly=yes"
+	_check_git_cfg "$_r2" core.sshCommand "ssh -i ~/.ssh/work_custom_ed25519 -o IdentitiesOnly=yes"
 
 	_check_git_cfg "$_r3" user.name "OSS User"
 	_check_git_cfg "$_r3" user.email "user@oss.example"
-	_check_git_cfg "$_r3" core.sshCommand ""
+	_check_git_cfg "$_r3" core.sshCommand "ssh -i ~/.ssh/oss_ed25519 -o IdentitiesOnly=yes"
 }
 
 test_fresh_install_bootstrap_e2e() {
@@ -1841,7 +1913,7 @@ PYEOF
 		"Confirm [y/N]" $'y\n' \
 		"Your email (" $'user@personal.example\n' \
 		"Confirm [y/N]" $'y\n' \
-		"SSH key path (" $'~/.ssh/personal_ed25519\n' \
+		"SSH key path: (~/.ssh/personal_ed25519)" $'\n' \
 		"Confirm [y/N]" $'y\n' \
 		"Generate it now?" $'y\n' \
 		"Enter passphrase" $'\n' \
