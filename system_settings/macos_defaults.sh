@@ -44,6 +44,9 @@ defaults -currentHost write -g "com.apple.trackpad.enableSecondaryClick" -bool t
 # SystemSettings > Desktop & Dock > Mission Control # Automatically rearrange Spaces based on most recent use
 defaults write com.apple.dock mru-spaces -bool false
 
+# Show Cmd+Tab app switcher on all displays
+defaults write com.apple.dock appswitcher-all-displays -bool true
+
 /System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u
 killall Dock
 
