@@ -2,8 +2,6 @@
 
 _program_paths="${1:-}"
 
-_files_link_file_name="files_link.sh"
-
 if [ -z "$_program_paths" ]; then
     _programs_dirs="$(
         find "$_DOTFILES_DIR"/programs -maxdepth 1 -mindepth 1 -type d -print0 | xargs -0 -I %% printf "%s\n" %%
@@ -14,7 +12,7 @@ if [ -z "$_program_paths" ]; then
 
     _dirs_with_files_link_select_options="$(
         printf "%s\n" "$_programs_dirs" | while read -r _dir; do
-            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f \( -name "files_link" -o -name "files_link.*" -o -name "*.files_link" -o -name "*.files_link.*" \) -print 2> /dev/null || :)"
+            _link_files="$(_find_action_scripts "$_dir" files_link)"
 
             if [ -n "$_link_files" ] ; then
                 printf "%s\n" "$(basename "$_dir")"
@@ -22,7 +20,7 @@ if [ -z "$_program_paths" ]; then
             fi
         done
         printf "%s\n" "$_shell_dirs" | while read -r _dir; do
-            _link_files="$(find "$_dir" -maxdepth 1 -mindepth 1 -type f \( -name "files_link" -o -name "files_link.*" -o -name "*.files_link" -o -name "*.files_link.*" \) -print 2> /dev/null || :)"
+            _link_files="$(_find_action_scripts "$_dir" files_link)"
 
             if [ -n "$_link_files" ] ; then
                 printf "%s\n" "$(basename "$_dir")"
@@ -41,7 +39,7 @@ if [ -z "$_program_paths" ]; then
     exit
 fi
 
-while read -r _program_path; do
+while IFS= read -r _program_path <&8; do
     if [ -d "$_program_path" ]; then
         _program_path="$(cd "$_program_path" || _throw 1 "Couldn't open directory: $_program_path"; pwd)"
     elif [ -d "$_DOTFILES_DIR/programs/$_program_path" ]; then
@@ -52,15 +50,14 @@ while read -r _program_path; do
         _throw 1 "Unknown program $_program_path"
     fi
 
-    _found_link_script=0
-    for _link_script_path in "$_program_path"/*; do
-        [ -f "$_link_script_path" ] || continue
-        case ".${_link_script_path##*/}." in
-            *.files_link.*) ;;
-            *) continue ;;
-        esac
-        _found_link_script=1
-        _script_output="$("$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_link_script_path")"
+    _link_scripts="$(_find_action_scripts "$_program_path" files_link)"
+    if [ -z "$_link_scripts" ]; then
+        _throw 1 "No files_link script found in $_program_path"
+    fi
+
+    while IFS= read -r _link_script_path <&9; do
+        [ -n "$_link_script_path" ] || continue
+        _script_output="$("$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_link_script_path" 8<&- 9<&-)"
 
         while IFS= read -r _file_link_line; do
             [ -n "$_file_link_line" ] || continue
@@ -130,14 +127,12 @@ while read -r _program_path; do
                 printf "Failed linking: %s\n\n" "$(_style "$_link_name" fg_underline)"
             fi
 
-        done <<EOF
+        done <<EOF_LINES
 $_script_output
-EOF
-    done
-
-    if [ "$_found_link_script" -eq 0 ]; then
-        _throw 1 "No files_link script found in $_program_path"
-    fi
-done <<EOF
+EOF_LINES
+    done 9<<EOF_SCRIPTS
+$_link_scripts
+EOF_SCRIPTS
+done 8<<EOF_PROGRAMS
 $_program_paths
-EOF
+EOF_PROGRAMS

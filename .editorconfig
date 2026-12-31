@@ -1,7 +1,12 @@
 root = true
 charset = utf-8
 
-[*.{bashenv,shell_env,shell_env_private,terminal_env,terminal_env_private,dotfilesrc,shell_env_global_setup,shell_env_login_setup,programs_shell_env_setup,programs_terminal_env_setup}]
+[*.{bashenv,shell_env,terminal_env,dotfilesrc,shell_env_global_setup,shell_env_login_setup,programs_shell_env_setup,programs_terminal_env_setup,source_env_files}]
+indent_style = tab
+indent_size = 2
+insert_final_newline = true
+
+[*.{shell_env,terminal_env}.*]
 indent_style = tab
 indent_size = 2
 insert_final_newline = true

@@ -1,2 +1,0 @@
-virtualbox
-virtualbox-extension-pack

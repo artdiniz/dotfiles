@@ -22,7 +22,7 @@ A root `LaunchDaemon` (`com.artdiniz.vmnet-mullvad-sync`) runs `/usr/local/bin/a
 Install or reload:
 
 ```sh
-./programs/mullvad/postinstall_vmnet_sync.sh
+./programs/mullvad/postinstall.vmnet-sync.sh
 ```
 
 Or via the dotfiles runner:
@@ -34,7 +34,13 @@ Or via the dotfiles runner:
 Uninstall:
 
 ```sh
-./programs/mullvad/uninstall_vmnet_sync.sh
+./programs/mullvad/uninstall.vmnet-sync.sh
+```
+
+Or via the dotfiles runner:
+
+```sh
+./.src/uninstall.sh mullvad
 ```
 
 Files are copied with `root:wheel` ownership (`0755` for the script, `0644` for the plist) rather than symlinked because macOS `launchd` rejects symlinks for system `LaunchDaemons`.

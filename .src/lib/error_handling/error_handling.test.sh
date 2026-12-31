@@ -206,6 +206,7 @@ os.close(slave)
 
 out_buf = b""
 err_buf = b""
+seen_buf = b""
 scan_pos = 0
 step = 0
 deadline = time.time() + 10.0
@@ -232,16 +233,17 @@ while open_fds and time.time() < deadline:
             continue
         if fd == master:
             out_buf += chunk
-            while step < len(pairs):
-                exp_b, send_b = pairs[step]
-                idx = out_buf.find(exp_b, scan_pos)
-                if idx == -1:
-                    break
-                os.write(master, send_b)
-                scan_pos = idx + len(exp_b)
-                step += 1
         else:
             err_buf += chunk
+        seen_buf += chunk
+        while step < len(pairs):
+            exp_b, send_b = pairs[step]
+            idx = seen_buf.find(exp_b, scan_pos)
+            if idx == -1:
+                break
+            os.write(master, send_b)
+            scan_pos = idx + len(exp_b)
+            step += 1
 
 try:
     os.close(master)
@@ -1326,13 +1328,13 @@ test_select_alternative_e2e() {
 	_write_script "t9_sel_e2e.sh" '_choice=""
 _select_alternative "Pick:" _choice "a" "Alpha" "b" "Beta"
 printf "CHOICE=[%s]\n" "$_choice"'
-	_run_dotfiles_stdin $'2\n' "$_s"
+	_run_dotfiles_pty "$_s" "2) Beta" $'2\n'
 	_assert_rc 0
 	_assert_stdout_contains "CHOICE=[b]"
 	_assert_stderr_not_contains "[ERROR]"
 	_assert_stderr_not_contains "[UNCAUGHT ERROR]"
 
-	_run_dotfiles_stdin $'9\n' "$_s"
+	_run_dotfiles_pty "$_s" "2) Beta" $'9\n'
 	_assert_rc 127
 	_assert_stderr_count "[ERROR]" 1
 	_assert_stderr_contains "Invalid selection"
@@ -1346,7 +1348,7 @@ test_files_link_unknown_program_e2e() {
 	if ! _is_bash; then
 		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:"
 	elif [ "$_ACTIVE_BASH_MAJOR" -ge 4 ]; then
-		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:52"
+		_assert_stderr_contains "error stack |1| exit code 1 at $_REPO_ROOT/.src/files_link.sh:50"
 	else
 		local _fl_last_line
 		_fl_last_line="$(wc -l < "$_REPO_ROOT/.src/files_link.sh" | tr -d ' ')"
@@ -1623,10 +1625,13 @@ test_git_postinstall_includeif_e2e() {
 	fi
 	_assert_stderr_empty
 
-	# Add a dot-segment link script without .private in its name to verify uniform .private fallback
+	# Add domain-first and action-first dot-segment link scripts without .private in their name
 	printf '#!/usr/bin/env dotfiles\n\necho "$HOME/.extra_secret"\n' > "$_fake_prog/extra.files_link.sh"
 	chmod +x "$_fake_prog/extra.files_link.sh"
 	printf 'secret\n' > "$_fake_prog/files/.extra_secret.private"
+	printf '#!/usr/bin/env dotfiles\n\necho "$HOME/.extra_secret2"\n' > "$_fake_prog/files_link.extra2.sh"
+	chmod +x "$_fake_prog/files_link.extra2.sh"
+	printf 'secret2\n' > "$_fake_prog/files/.extra_secret2.private"
 
 	# Link once, then again to verify idempotency
 	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_REPO_ROOT/.src/files_link.sh" "$_fake_prog"
@@ -1652,6 +1657,7 @@ test_git_postinstall_includeif_e2e() {
 	_check_link "$_fake_home/workspace/work/.gitconfig" "$_fake_prog/files/work/.gitconfig.private"
 	_check_link "$_fake_home/workspace/oss/.gitconfig" "$_fake_prog/files/oss/.gitconfig.private"
 	_check_link "$_fake_home/.extra_secret" "$_fake_prog/files/.extra_secret.private"
+	_check_link "$_fake_home/.extra_secret2" "$_fake_prog/files/.extra_secret2.private"
 
 	_run_clean env HOME="$_fake_home" "$_DOTFILES_BIN" "$_REPO_ROOT/.src/files_link.sh" "$_fake_prog"
 	_assert_rc 0
@@ -2000,6 +2006,228 @@ PYEOF
 	_assert_stderr_contains "Error: git is required."
 }
 
+test_action_script_discovery_and_runners_e2e() {
+	local _fake_repo="$_TEST_DIR/fake_action_repo"
+	local _prog="$_fake_repo/programs/demo"
+	local _empty_prog="$_fake_repo/programs/empty"
+	local _bin_darwin="$_TEST_DIR/fake_uname_darwin"
+	local _bin_linux="$_TEST_DIR/fake_uname_linux"
+	local _copy_home="$_TEST_DIR/copy_home"
+	mkdir -p "$_prog/files" "$_empty_prog" "$_fake_repo/programs/.dotfiles/files" "$_bin_darwin" "$_bin_linux" "$_copy_home"
+	cp -R "$_REPO_ROOT/.src" "$_fake_repo/.src"
+	cp "$_REPO_ROOT/programs/.dotfiles/files/dotfiles" "$_fake_repo/programs/.dotfiles/files/dotfiles"
+	chmod +x "$_fake_repo/programs/.dotfiles/files/dotfiles"
+
+	printf '#!/bin/sh\necho Darwin\n' > "$_bin_darwin/uname"
+	printf '#!/bin/sh\necho Linux\n' > "$_bin_linux/uname"
+	chmod +x "$_bin_darwin/uname" "$_bin_linux/uname"
+
+	local _f
+	for _f in \
+		postinstall.sh \
+		postinstall.vmnet-sync.sh \
+		extensions.postinstall.sh \
+		postinstall.macos.sh \
+		postinstall.ubuntu.sh \
+		postinstall_legacy.sh \
+		postinstall.md \
+		postinstalled.sh \
+		files_link.md
+	do
+		printf '#!/usr/bin/env dotfiles\n\necho "%s"\n' "$_f" > "$_prog/$_f"
+		chmod +x "$_prog/$_f"
+	done
+
+	local _saved_path="$PATH"
+	local _saved_bin="$_DOTFILES_BIN"
+	local _probe="$_TEST_DIR/t9_fas_probe.sh"
+	cat > "$_probe" <<EOF
+#!/usr/bin/env dotfiles
+_find_action_scripts "$_prog" "\$1" "\${2:-sh}"
+EOF
+	chmod +x "$_probe"
+
+	export PATH="$_bin_darwin:$_saved_path"
+	_run_dotfiles "$_probe" postinstall
+	_assert_rc 0
+	_assert_stderr_empty
+	local _out_darwin="$_LAST_OUT"
+	local _exp
+	for _exp in postinstall.sh postinstall.vmnet-sync.sh extensions.postinstall.sh postinstall.macos.sh; do
+		if [[ "$_out_darwin" != *"$_prog/$_exp"* ]]; then
+			_add_err "Darwin: expected $_exp in output: [$_out_darwin]"
+		fi
+	done
+	for _exp in postinstall.ubuntu.sh postinstall_legacy.sh postinstall.md postinstalled.sh; do
+		if [[ "$_out_darwin" == *"$_prog/$_exp"* ]]; then
+			_add_err "Darwin: did NOT expect $_exp in output: [$_out_darwin]"
+		fi
+	done
+
+	export PATH="$_bin_linux:$_saved_path"
+	_run_dotfiles "$_probe" postinstall
+	_assert_rc 0
+	_assert_stderr_empty
+	local _out_linux="$_LAST_OUT"
+	for _exp in postinstall.sh postinstall.vmnet-sync.sh extensions.postinstall.sh; do
+		if [[ "$_out_linux" != *"$_prog/$_exp"* ]]; then
+			_add_err "Linux: expected $_exp in output: [$_out_linux]"
+		fi
+	done
+	if [[ "$_out_linux" == *"$_prog/postinstall.macos.sh"* ]]; then
+		_add_err "Linux: did NOT expect postinstall.macos.sh in output: [$_out_linux]"
+	fi
+
+	export PATH="$_bin_darwin:$_saved_path"
+	_run_dotfiles "$_probe" postinstall md
+	_assert_rc 0
+	_assert_stderr_empty
+	_assert_stdout_eq "$_prog/postinstall.md"$'\n'
+
+	export PATH="$_saved_path"
+
+	# .src/uninstall.sh and .src/about.sh runners (empty throws, populated runs)
+	_run_clean "$_fake_repo/.src/uninstall.sh" empty
+	_assert_rc 1
+	_assert_stderr_contains "No uninstall script found"
+
+	_run_clean "$_fake_repo/.src/about.sh" empty
+	_assert_rc 1
+	_assert_stderr_contains "No about script found"
+
+	_run_clean "$_fake_repo/.src/about.sh" "$_empty_prog"
+	_assert_rc 1
+	_assert_stderr_contains "No about script found"
+
+	printf '#!/usr/bin/env dotfiles\n\necho "UNINSTALL_OK"\n' > "$_prog/uninstall.demo.sh"
+	printf '#!/usr/bin/env dotfiles\n\necho "ABOUT_OK"\n' > "$_prog/about.sh"
+	chmod +x "$_prog/uninstall.demo.sh" "$_prog/about.sh"
+
+	_DOTFILES_BIN="$_fake_repo/programs/.dotfiles/files/dotfiles"
+	local _uninstall_wrapper="$_TEST_DIR/t9_uninstall_wrapper.sh"
+	printf '#!/usr/bin/env dotfiles\n"%s/.src/uninstall.sh" demo\n' "$_fake_repo" > "$_uninstall_wrapper"
+	chmod +x "$_uninstall_wrapper"
+	_run_dotfiles_pty "$_uninstall_wrapper" \
+		"CONTINUE" $'1\n' \
+		"CONTINUE" $'2\n'
+	_assert_rc 0
+	_assert_stdout_contains "UNINSTALL_OK"
+
+	local _about_wrapper="$_TEST_DIR/t9_about_wrapper.sh"
+	printf '#!/usr/bin/env dotfiles\n"%s/.src/about.sh" demo\n' "$_fake_repo" > "$_about_wrapper"
+	chmod +x "$_about_wrapper"
+	_run_dotfiles_pty "$_about_wrapper" \
+		"CONTINUE" $'1\n' \
+		"CONTINUE" $'2\n'
+	_assert_rc 0
+	_assert_stdout_contains "ABOUT_OK"
+
+	# Multi-file files_copy and files_modify discovery
+	printf 'one\n' > "$_prog/files/a.txt"
+	printf 'two\n' > "$_prog/files/b.txt"
+	printf '#!/usr/bin/env dotfiles\n\necho "%s/a.txt"\n' "$_copy_home" > "$_prog/files_copy.sh"
+	printf '#!/usr/bin/env dotfiles\n\necho "%s/b.txt"\n' "$_copy_home" > "$_prog/files_copy.extra.sh"
+	chmod +x "$_prog/files_copy.sh" "$_prog/files_copy.extra.sh"
+
+	_run_clean env HOME="$_copy_home" "$_DOTFILES_BIN" "$_fake_repo/.src/files_copy.sh" "$_prog"
+	_assert_rc 0
+	if [ ! -f "$_copy_home/a.txt" ] || [ ! -f "$_copy_home/b.txt" ]; then
+		_add_err "expected both a.txt and b.txt to be copied by multi-file files_copy"
+	fi
+
+	printf '{"k":1}\n' > "$_copy_home/target.json"
+	printf '2\n' > "$_prog/files/target.json.k"
+	printf '#!/usr/bin/env dotfiles\n\necho "%s/target.json"\n' "$_copy_home" > "$_prog/extra.files_modify.sh"
+	chmod +x "$_prog/extra.files_modify.sh"
+
+	local _mod_wrapper="$_TEST_DIR/t9_mod_wrapper.sh"
+	printf '#!/usr/bin/env dotfiles\n"%s/.src/files_modify.sh" "%s"\n' "$_fake_repo" "$_prog" > "$_mod_wrapper"
+	chmod +x "$_mod_wrapper"
+	local _saved_home="$HOME"
+	export HOME="$_copy_home"
+	_run_dotfiles_pty "$_mod_wrapper" \
+		"Back it up and overwrite it?" $'y\n'
+	export HOME="$_saved_home"
+	_assert_rc 0
+	_assert_stderr_contains "Success modifying: target.json"
+	if ! grep -q '"k"[[:space:]]*:[[:space:]]*2' "$_copy_home/target.json"; then
+		_add_err "expected target.json to contain updated k=2, got [$(cat "$_copy_home/target.json")]"
+	fi
+
+	# .md files are NOT treated as declarative runner scripts by dotfiles launcher
+	_run_clean "$_DOTFILES_BIN" "$_prog/files_link.md" --help
+	_assert_rc 0
+	if [[ "$_LAST_OUT" == *"--run"* ]]; then
+		_add_err "expected files_link.md NOT to be dispatched as declarative script; stdout=[$_LAST_OUT]"
+	fi
+
+	_DOTFILES_BIN="$_saved_bin"
+}
+
+test_shell_env_source_matching_e2e() {
+	local _fake_home="$_TEST_DIR/fake_shell_env_home"
+	local _src="$_fake_home/.dotfiles/src"
+	local _prog_hidden="$_src/programs/.hidden"
+	local _prog_demo="$_src/programs/demo"
+	local _bin_darwin="$_TEST_DIR/fake_env_uname_darwin"
+	mkdir -p "$_prog_hidden" "$_prog_demo" "$_src/.src" "$_bin_darwin"
+	cp -R "$_REPO_ROOT/.src/shell_env" "$_src/.src/shell_env"
+	printf '#!/bin/sh\necho Darwin\n' > "$_bin_darwin/uname"
+	chmod +x "$_bin_darwin/uname"
+
+	printf 'printf "hidden_shell\\n" >> "$SE_LOG"\n' > "$_prog_hidden/.shell_env"
+	printf 'printf "hidden_term\\n" >> "$SE_LOG"\n' > "$_prog_hidden/.terminal_env"
+
+	local _f
+	for _f in \
+		.shell_env \
+		.shell_env.private \
+		.shell_env.bash \
+		.shell_env.zsh \
+		.shell_env.fish \
+		.shell_env.macos.extra \
+		.shell_env.ubuntu.extra \
+		.shell_env_legacy \
+		alias.terminal_env \
+		ps1.terminal_env.bash \
+		ps1.terminal_env.zsh \
+		.terminal_env.zsh.extra \
+		.terminal_env.extra
+	do
+		printf 'printf "%s\\n" >> "$SE_LOG"\n' "$_f" > "$_prog_demo/$_f"
+	done
+
+	local _sh_name _sh_bin _log _exp
+	for _sh_name in bash zsh; do
+		_sh_bin="$(command -v "$_sh_name" 2>/dev/null || true)"
+		[ -n "$_sh_bin" ] || continue
+		_log="$_TEST_DIR/shell_env_${_sh_name}.log"
+		: > "$_log"
+		_run_clean env HOME="$_fake_home" DOTFILES_HOME="$_fake_home/.dotfiles" SE_LOG="$_log" PATH="$_bin_darwin:$PATH" \
+			"$_sh_bin" -c '_dotfiles_shell_name="$1"; . "$DOTFILES_HOME/src/.src/shell_env/.programs_shell_env_setup"; . "$DOTFILES_HOME/src/.src/shell_env/.programs_terminal_env_setup"' _ "$_sh_name"
+		_assert_rc 0
+		_assert_stderr_empty
+		for _exp in hidden_shell hidden_term .shell_env .shell_env.private ".shell_env.$_sh_name" .shell_env.macos.extra alias.terminal_env "ps1.terminal_env.$_sh_name" .terminal_env.extra; do
+			if ! grep -qxF "$_exp" "$_log"; then
+				_add_err "$_sh_name: expected $_exp to be sourced; got [$(cat "$_log")]"
+			fi
+		done
+		if [ "$_sh_name" = "zsh" ] && ! grep -qxF ".terminal_env.zsh.extra" "$_log"; then
+			_add_err "zsh: expected .terminal_env.zsh.extra to be sourced; got [$(cat "$_log")]"
+		fi
+		if [ "$_sh_name" = "bash" ] && grep -qxF ".terminal_env.zsh.extra" "$_log"; then
+			_add_err "bash: did NOT expect .terminal_env.zsh.extra to be sourced"
+		fi
+		local _other="zsh"
+		[ "$_sh_name" = "zsh" ] && _other="bash"
+		for _exp in ".shell_env.$_other" .shell_env.fish .shell_env.ubuntu.extra .shell_env_legacy "ps1.terminal_env.$_other"; do
+			if grep -qxF "$_exp" "$_log"; then
+				_add_err "$_sh_name: did NOT expect $_exp to be sourced; got [$(cat "$_log")]"
+			fi
+		done
+	done
+}
+
 printf 'Running error-handling test suite (shell=%s bash_major=%s bin=%s)\n\n' "$_ACTIVE_SHELL_KIND" "$_ACTIVE_BASH_MAJOR" "$_ACTIVE_SHELL_BIN"
 
 _run_test "1.1 top-level false" test_top_level_false
@@ -2071,6 +2299,8 @@ _run_test "9.12 _create_string_var handles empty stdin" test_create_string_var_e
 _run_test "9.13 dotfiles --help and declarative --run dispatch" test_dotfiles_help_and_declarative_run_flag
 _run_test "9.14 programs/git/postinstall.sh source-of-truth & files_link e2e" test_git_postinstall_includeif_e2e
 _run_test "9.15 fresh install bootstrap & root install.sh PTY e2e" test_fresh_install_bootstrap_e2e
+_run_test "9.16 action script discovery, OS filtering, and runners e2e" test_action_script_discovery_and_runners_e2e
+_run_test "9.17 shell_env & terminal_env dot-token matching (bash/zsh)" test_shell_env_source_matching_e2e
 
 _run_test "10.1 no leaked temp runtime files" test_no_tmp_leaks
 

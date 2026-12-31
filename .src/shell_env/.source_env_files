@@ -1,0 +1,139 @@
+_dotfiles_source_env_files() {
+	_sef_folder_prefix="$1"
+	_sef_env_type="$2"
+	_sef_shell="${_dotfiles_shell_name:-}"
+	_sef_src_root="${DOTFILES_HOME:-}/src"
+	[ -d "$_sef_src_root" ] || {
+		unset _sef_folder_prefix _sef_env_type _sef_shell _sef_src_root
+		return 0
+	}
+
+	_sef_is_macos=0
+	_sef_is_ubuntu=0
+	_sef_is_ubuntu_desktop=0
+	_sef_os_checked=""
+
+	_sef_check_os() {
+		case " $_sef_os_checked " in
+			*" $1 "*) return 0 ;;
+		esac
+		_sef_os_checked="$_sef_os_checked $1"
+		case "$1" in
+			macos)
+				case "$(uname -s)" in
+					Darwin*) _sef_is_macos=1 ;;
+				esac
+				;;
+			ubuntu)
+				if [ -r /etc/issue ] && grep -q Ubuntu /etc/issue; then
+					_sef_is_ubuntu=1
+				fi
+				;;
+			ubuntu_desktop)
+				if command -v dpkg >/dev/null 2>&1 && dpkg -l ubuntu-desktop >/dev/null 2>&1; then
+					_sef_is_ubuntu_desktop=1
+				fi
+				;;
+		esac
+	}
+
+	_sef_files=""
+	_sef_nl='
+'
+	_sef_folders="$(command ls -A1 "$_sef_src_root" | grep "^${_sef_folder_prefix}" || true)"
+	while IFS= read -r _sef_folder_name; do
+		[ -n "$_sef_folder_name" ] || continue
+		_sef_folder_path="$_sef_src_root/$_sef_folder_name"
+		[ -d "$_sef_folder_path" ] || continue
+
+		_sef_programs="$(command ls -A1 "$_sef_folder_path" || true)"
+		while IFS= read -r _sef_program_name; do
+			[ -n "$_sef_program_name" ] || continue
+			_sef_program_path="$_sef_folder_path/$_sef_program_name"
+			[ -d "$_sef_program_path" ] || continue
+
+			_sef_entries="$(command ls -A1 "$_sef_program_path" || true)"
+			while IFS= read -r _sef_file_name; do
+				[ -n "$_sef_file_name" ] || continue
+				_sef_file_path="$_sef_program_path/$_sef_file_name"
+				[ -f "$_sef_file_path" ] || continue
+
+				case ".${_sef_file_name}." in
+					*."$_sef_env_type".*) ;;
+					*) continue ;;
+				esac
+
+				_sef_has_shell=0
+				_sef_shell_ok=0
+				for _sef_tok in bash zsh sh fish; do
+					case ".${_sef_file_name}." in
+						*."$_sef_tok".*)
+							_sef_has_shell=1
+							if [ "$_sef_tok" = "$_sef_shell" ]; then
+								_sef_shell_ok=1
+							fi
+							;;
+					esac
+				done
+				if [ "$_sef_has_shell" -eq 1 ] && [ "$_sef_shell_ok" -eq 0 ]; then
+					continue
+				fi
+
+				_sef_has_os=0
+				_sef_os_ok=0
+				for _sef_tok in macos ubuntu ubuntu_desktop; do
+					case ".${_sef_file_name}." in
+						*."$_sef_tok".*)
+							_sef_has_os=1
+							_sef_check_os "$_sef_tok"
+							case "$_sef_tok" in
+								macos) [ "$_sef_is_macos" -eq 1 ] && _sef_os_ok=1 ;;
+								ubuntu) [ "$_sef_is_ubuntu" -eq 1 ] && _sef_os_ok=1 ;;
+								ubuntu_desktop) [ "$_sef_is_ubuntu_desktop" -eq 1 ] && _sef_os_ok=1 ;;
+							esac
+							;;
+					esac
+				done
+				if [ "$_sef_has_os" -eq 1 ] && [ "$_sef_os_ok" -eq 0 ]; then
+					continue
+				fi
+
+				_sef_files="${_sef_files}${_sef_files:+$_sef_nl}${_sef_has_shell}|${_sef_file_path}"
+			done <<EOF_ENTRIES
+$_sef_entries
+EOF_ENTRIES
+		done <<EOF_PROGRAMS
+$_sef_programs
+EOF_PROGRAMS
+	done <<EOF_FOLDERS
+$_sef_folders
+EOF_FOLDERS
+
+	if [ -n "$_sef_files" ]; then
+		while IFS= read -r _sef_item <&3; do
+			[ -n "$_sef_item" ] || continue
+			_sef_is_shell_specific="${_sef_item%%|*}"
+			_sef_src_path="${_sef_item#*|}"
+			if [ -d "$DOTFILES_HOME" ]; then
+				if [ "$_sef_is_shell_specific" -eq 1 ]; then
+					printf '[sourced|program] %s (%s)\n' "$_sef_src_path" "$_sef_shell" >> "$DOTFILES_HOME/session.log"
+				else
+					printf '[sourced|program] %s\n' "$_sef_src_path" >> "$DOTFILES_HOME/session.log"
+				fi
+			fi
+			# shellcheck disable=SC1090
+			. "$_sef_src_path"
+		done 3<<EOF_FILES
+$_sef_files
+EOF_FILES
+	fi
+
+	unset -f _sef_check_os
+	unset _sef_folder_prefix _sef_env_type _sef_shell _sef_src_root \
+		_sef_is_macos _sef_is_ubuntu _sef_is_ubuntu_desktop _sef_os_checked \
+		_sef_files _sef_nl _sef_folders _sef_folder_name _sef_folder_path \
+		_sef_programs _sef_program_name _sef_program_path \
+		_sef_entries _sef_file_name _sef_file_path \
+		_sef_has_shell _sef_shell_ok _sef_has_os _sef_os_ok _sef_tok \
+		_sef_item _sef_is_shell_specific _sef_src_path
+}

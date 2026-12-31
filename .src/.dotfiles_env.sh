@@ -15,6 +15,7 @@ _DOTFILES_DIR="$(CDPATH='' cd -- "$(dirname -- "$DOTFILES_ENV_FILE")/.." && pwd)
 # --- Standalone scripts via _source ---
 
 _source "$_DOTFILES_DIR"/.src/lib/infra/_create_string_var.sh
+_source "$_DOTFILES_DIR"/.src/lib/infra/_find_action_scripts.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_get_script_path.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_json_utils.sh
 _source "$_DOTFILES_DIR"/.src/lib/infra/_string_contains.sh

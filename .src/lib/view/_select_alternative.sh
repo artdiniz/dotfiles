@@ -58,7 +58,7 @@ $_option_labels_str
 EOF
 
 # Read user input
-read -r _input
+read -r _input < /dev/tty
 
 
 _select_clear() {

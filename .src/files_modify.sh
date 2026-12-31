@@ -12,97 +12,110 @@ else
 	_throw 1 "Unknown program $_program_path"
 fi
 
-if [ ! -x "$_program_path/files_modify.sh" ]; then
-	chmod +x "$_program_path/files_modify.sh"
+_modify_scripts="$(_find_action_scripts "$_program_path" files_modify)"
+if [ -z "$_modify_scripts" ]; then
+	_throw 1 "No files_modify script found in $_program_path"
 fi
 
-_files_modify_output="$(
-	"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_program_path/files_modify.sh"
-)"
-
-while IFS= read -r _files_modify_line; do
-	[ -n "$_files_modify_line" ] || continue
-	if [ ! -r "$_files_modify_line" ]; then
-		printf "%s\n\n" "Target file not found: $(_style "$_files_modify_line" fg_underline)"
-		continue
+while IFS= read -r _modify_script_path <&9; do
+	[ -n "$_modify_script_path" ] || continue
+	if [ ! -x "$_modify_script_path" ]; then
+		chmod +x "$_modify_script_path"
 	fi
 
-	_target_file_path="$_files_modify_line"
-	_target_file_extension="$(file -b --mime-type "$_target_file_path" | sed 's/\//_/g')"
-	_src_files_paths="$(find "$_program_path/files/" -type f -name "$(basename "$_target_file_path")*")" 
+	_files_modify_output="$(
+		"$_DOTFILES_DIR/programs/.dotfiles/files/dotfiles" "$_modify_script_path" 9<&-
+	)"
 
-	while IFS= read -r _src_file_path; do
-		[ -n "$_src_file_path" ] || continue
-		if [ ! -r "$_src_file_path" ]; then
-			printf "%s\n\n" "Source file not found. Can't get modifications from $(_style "$_src_file_path" fg_underline)"
-			continue
-		fi
-	
-		_target_prop_path="$(basename "$_src_file_path" | sed 's/^'"$(basename "$_target_file_path")"'\.//g')"
-
-		if [ ! -r "$_target_file_path" ]; then
-			_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
-				"Target file not found. Can't modify $(_style "$_target_file_path" fg_underline)" \
-				"Source File: '$_src_file_path'" \
-				"Target File: '$_target_file_path'" \
-				"Target Prop: '$_target_prop_path'" \
-				"Extension: '$_target_file_extension'"
-
+	while IFS= read -r _files_modify_line; do
+		[ -n "$_files_modify_line" ] || continue
+		if [ ! -r "$_files_modify_line" ]; then
+			printf "%s\n\n" "Target file not found: $(_style "$_files_modify_line" fg_underline)"
 			continue
 		fi
 
-		case "$_target_file_extension" in
-			application_json) _files_mod_handler="_json_utils" ;;
-			*) _files_mod_handler="" ;;
-		esac
-		if [ -z "$_files_mod_handler" ]; then
-			_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
-				"Not a supported file extension for modification:" \
-				"Source File: '$_src_file_path'" \
-				"Target File: '$_target_file_path'" \
-				"Target Prop: '$_target_prop_path'" \
-				"Extension: '$_target_file_extension'"
+		_target_file_path="$_files_modify_line"
+		_target_file_extension="$(file -b --mime-type "$_target_file_path" | sed 's/\//_/g')"
+		_src_files_paths="$(find "$_program_path/files/" -type f -name "$(basename "$_target_file_path")*")"
 
-			continue
-		fi
-		
-		_target_file_name="$(basename "$_target_file_path")"
-
-		_log printf "%s\n%s\n%s\n%s\n\n" \
-			"Handler:      $_files_mod_handler" \
-			"Copying:      $(_parse_to_path_with_tilde "$_src_file_path")" \
-			"Target file:  $(_parse_to_path_with_tilde "$_target_file_path")" \
-			"Target prop:  $_target_prop_path" \
-		
-		if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
-			if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-				_target_parent_name="$(basename "$(dirname "$_target_file_path")")"
-				_backup_dir="$_program_path/backup/$_target_parent_name"
-				_backup_file_path="$_backup_dir/$_target_file_name"
-				_backup_file_path_with_prop="$_backup_dir/$_target_file_name${_target_prop_path:+.}$_target_prop_path"
-
-				mkdir -p "$_backup_dir"
-				cp "$_target_file_path" "$_backup_file_path"
-				if _existing_prop_value="$("$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" 2>/dev/null || exit $?)"; then
-					printf '%s\n' "$_existing_prop_value" > "$_backup_file_path_with_prop"
-				fi
-			else
-				_log printf 'Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
+		while IFS= read -r _src_file_path; do
+			[ -n "$_src_file_path" ] || continue
+			if [ ! -r "$_src_file_path" ]; then
+				printf "%s\n\n" "Source file not found. Can't get modifications from $(_style "$_src_file_path" fg_underline)"
 				continue
 			fi
-		fi
 
-		if _modified_content="$("$_files_mod_handler" write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" || exit $?)"; then
-			printf '%s\n' "$_modified_content" > "$_target_file_path"
-			_log printf 'Success modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
-		else
-			cat "$_backup_file_path" > "$_target_file_path"
-			_log printf 'Failed modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
-		fi
-	done <<EOF
+			_target_prop_path="$(basename "$_src_file_path" | sed 's/^'"$(basename "$_target_file_path")"'\.//g')"
+
+			if [ ! -r "$_target_file_path" ]; then
+				_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
+					"Target file not found. Can't modify $(_style "$_target_file_path" fg_underline)" \
+					"Source File: '$_src_file_path'" \
+					"Target File: '$_target_file_path'" \
+					"Target Prop: '$_target_prop_path'" \
+					"Extension: '$_target_file_extension'"
+
+				continue
+			fi
+
+			case "$_target_file_extension" in
+				application_json) _files_mod_handler="_json_utils" ;;
+				*) _files_mod_handler="" ;;
+			esac
+			if [ -z "$_files_mod_handler" ]; then
+				_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
+					"Not a supported file extension for modification:" \
+					"Source File: '$_src_file_path'" \
+					"Target File: '$_target_file_path'" \
+					"Target Prop: '$_target_prop_path'" \
+					"Extension: '$_target_file_extension'"
+
+				continue
+			fi
+
+			_target_file_name="$(basename "$_target_file_path")"
+			_backup_file_path=""
+
+			_log printf "%s\n%s\n%s\n%s\n\n" \
+				"Handler:      $_files_mod_handler" \
+				"Copying:      $(_parse_to_path_with_tilde "$_src_file_path")" \
+				"Target file:  $(_parse_to_path_with_tilde "$_target_file_path")" \
+				"Target prop:  $_target_prop_path"
+
+			if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
+				if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
+					_target_parent_name="$(basename "$(dirname "$_target_file_path")")"
+					_backup_dir="$_program_path/backup/$_target_parent_name"
+					_backup_file_path="$_backup_dir/$_target_file_name"
+					_backup_file_path_with_prop="$_backup_dir/$_target_file_name${_target_prop_path:+.}$_target_prop_path"
+
+					mkdir -p "$_backup_dir"
+					cp "$_target_file_path" "$_backup_file_path"
+					if _existing_prop_value="$("$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" 2>/dev/null || exit $?)"; then
+						printf '%s\n' "$_existing_prop_value" > "$_backup_file_path_with_prop"
+					fi
+				else
+					_log printf 'Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
+					continue
+				fi
+			fi
+
+			if _modified_content="$("$_files_mod_handler" write "$(cat "$_target_file_path")" "$_target_prop_path" "$(cat "$_src_file_path")" || exit $?)"; then
+				printf '%s\n' "$_modified_content" > "$_target_file_path"
+				_log printf 'Success modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
+			else
+				if [ -n "$_backup_file_path" ] && [ -r "$_backup_file_path" ]; then
+					cat "$_backup_file_path" > "$_target_file_path"
+				fi
+				_log printf 'Failed modifying: %s%s%s\n\n' "$_target_file_name" "$(_style "@" fg_cyan fg_bold)" "$_target_prop_path"
+			fi
+		done <<EOF_SRCS
 $_src_files_paths
-EOF
-done <<EOF
+EOF_SRCS
+	done <<EOF_LINES
 $_files_modify_output
-EOF
+EOF_LINES
+done 9<<EOF_SCRIPTS
+$_modify_scripts
+EOF_SCRIPTS
 

@@ -1,3 +1,3 @@
 #!/usr/bin/env dotfiles
 
-brew cask install ngrok
+brew install --cask ngrok

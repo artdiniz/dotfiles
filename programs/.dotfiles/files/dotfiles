@@ -56,7 +56,7 @@ Usage: dotfiles <script> [args...]
 Runs dotfiles scripts with the shared runtime (.src/.dotfiles_env.sh).
 Prefers Bash (for full ERR traps and stack traces) and falls back to POSIX sh.
 
-For declarative scripts (files_link[.private].sh, files_copy.sh, files_modify.sh under
+For declarative scripts (files_link, files_copy, files_modify *.sh under
 programs/ or shell/), running directly prints paths only (safe preview).
 Pass --run to dispatch through the matching .src/files_*.sh orchestrator, or
 pass --help / -h after the script path for script-specific usage.
@@ -71,10 +71,14 @@ shift
 if [ -z "${_TRAP_ERROR_FILE:-}" ] && [ -f "$_script" ]; then
     _orch_name=""
     _orch_candidate=""
-    case ".${_script##*/}." in
-        *.files_link.*) _orch_candidate="files_link.sh" ;;
-        *.files_copy.*) _orch_candidate="files_copy.sh" ;;
-        *.files_modify.*) _orch_candidate="files_modify.sh" ;;
+    case "${_script##*/}" in
+        *.sh)
+            case ".${_script##*/}." in
+                *.files_link.*) _orch_candidate="files_link.sh" ;;
+                *.files_copy.*) _orch_candidate="files_copy.sh" ;;
+                *.files_modify.*) _orch_candidate="files_modify.sh" ;;
+            esac
+            ;;
     esac
     if [ -n "$_orch_candidate" ]; then
         _orch_prog_dir="$(CDPATH='' cd -P "$(dirname -- "$_script")" && pwd)"
