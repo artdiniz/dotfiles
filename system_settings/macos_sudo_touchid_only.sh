@@ -6,8 +6,7 @@ if [ ! -f /usr/lib/pam/pam_tid.so.2 ] && [ ! -f /usr/lib/pam/pam_tid.so ]; then
 	_throw 1 "Touch ID PAM module (pam_tid.so) not found."
 fi
 
-_SCRIPT_PATH="$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)"
-_pam_src="$_SCRIPT_PATH/files/sudo_tid_only"
+_pam_src="$_DOTFILES_DIR/system_settings/files/sudo_tid_only"
 _pam_dst="/etc/pam.d/sudo_tid_only"
 _sudoers_dst="/etc/sudoers.d/sudo_tid_only"
 
