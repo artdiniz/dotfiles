@@ -102,6 +102,22 @@ for _sh in "$@"; do
 done
 printf '\nView summary: %d passed, %d failed\n\n' "$_view_pass" "$_view_fail"
 
+# 4. Backup & restore tests across all available shells
+printf '=== backup tests ===\n'
+_backup_pass=0
+_backup_fail=0
+for _sh in "$@"; do
+	if _DOTFILES_SHELL="$_sh" "$_REPO_ROOT/.src/backup.test.sh" >/dev/null; then
+		printf 'PASS .src/backup.test.sh (%s)\n' "$_sh"
+		_backup_pass=$((_backup_pass + 1))
+	else
+		printf 'FAIL .src/backup.test.sh (%s)\n' "$_sh" >&2
+		_backup_fail=$((_backup_fail + 1))
+		_OVERALL_RC=1
+	fi
+done
+printf '\nBackup summary: %d passed, %d failed\n\n' "$_backup_pass" "$_backup_fail"
+
 if [ "$_OVERALL_RC" -eq 0 ]; then
 	printf 'ALL TESTS PASSED\n'
 else

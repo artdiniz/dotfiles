@@ -44,6 +44,7 @@ _source "$_DOTFILES_DIR"/.src/lib/os_detection/_is_ubuntu.sh
 _source "$_DOTFILES_DIR"/.src/lib/os_detection/_is_ubuntu_desktop.sh
 _source "$_DOTFILES_DIR"/.src/lib/os_detection/_get_os.sh
 
+_source "$_DOTFILES_DIR"/.src/lib/file_system/_backup_path.sh
 _source "$_DOTFILES_DIR"/.src/lib/file_system/_create_and_write_file.sh
 _source "$_DOTFILES_DIR"/.src/lib/file_system/_parse_to_path_with_tilde.sh
 

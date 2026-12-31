@@ -35,8 +35,10 @@ while IFS= read -r _modify_script_path <&9; do
 		fi
 
 		_target_file_path="$_files_modify_line"
+		_target_file_name="$(basename "$_target_file_path")"
 		_target_file_extension="$(file -b --mime-type "$_target_file_path" | sed 's/\//_/g')"
-		_src_files_paths="$(find "$_program_path/files/" -type f -name "$(basename "$_target_file_path")*")"
+		[ -d "$_program_path/files" ] || continue
+		_src_files_paths="$(find "$_program_path/files/" -type f -name "${_target_file_name}.*")"
 
 		while IFS= read -r _src_file_path; do
 			[ -n "$_src_file_path" ] || continue
@@ -45,7 +47,8 @@ while IFS= read -r _modify_script_path <&9; do
 				continue
 			fi
 
-			_target_prop_path="$(basename "$_src_file_path" | sed 's/^'"$(basename "$_target_file_path")"'\.//g')"
+			_src_file_name="$(basename "$_src_file_path")"
+			_target_prop_path="${_src_file_name#"${_target_file_name}."}"
 
 			if [ ! -r "$_target_file_path" ]; then
 				_log printf "%s\n\n%s\n%s\n%s\n%s\n\n" \
@@ -73,7 +76,6 @@ while IFS= read -r _modify_script_path <&9; do
 				continue
 			fi
 
-			_target_file_name="$(basename "$_target_file_path")"
 			_backup_file_path=""
 
 			_log printf "%s\n%s\n%s\n%s\n\n" \
@@ -84,15 +86,21 @@ while IFS= read -r _modify_script_path <&9; do
 
 			if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
 				if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-					_target_parent_name="$(basename "$(dirname "$_target_file_path")")"
-					_backup_dir="$_program_path/backup/$_target_parent_name"
-					_backup_file_path="$_backup_dir/$_target_file_name"
-					_backup_file_path_with_prop="$_backup_dir/$_target_file_name${_target_prop_path:+.}$_target_prop_path"
+					_backup_file_path="$(_backup_path "$_program_path" "$_target_file_path")"
+					_backup_file_path_with_prop="${_backup_file_path}${_target_prop_path:+.}${_target_prop_path}"
 
-					mkdir -p "$_backup_dir"
-					cp "$_target_file_path" "$_backup_file_path"
-					if _existing_prop_value="$("$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" 2>/dev/null || exit $?)"; then
-						printf '%s\n' "$_existing_prop_value" > "$_backup_file_path_with_prop"
+					mkdir -p "$(dirname "$_backup_file_path")"
+					if cp -f "$_target_file_path" "$_backup_file_path"; then
+						_prop_read_rc=0
+						_existing_prop_value="$("$_files_mod_handler" read "$(cat "$_target_file_path")" "$_target_prop_path" 2>/dev/null || exit $?)" || _prop_read_rc=$?
+						if [ "$_prop_read_rc" -eq 0 ]; then
+							printf '%s\n' "$_existing_prop_value" > "$_backup_file_path_with_prop"
+						elif [ "$_prop_read_rc" -eq 127 ]; then
+							: > "$_backup_file_path_with_prop"
+						fi
+					else
+						_log printf 'Backup failed. Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
+						continue
 					fi
 				else
 					_log printf 'Aborting mod overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"

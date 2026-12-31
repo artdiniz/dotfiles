@@ -31,7 +31,7 @@ Discovered via `.src/lib/infra/_find_action_scripts.sh` (matching `<action>` bet
 - **`installed` (planned convention):** Scripts that tell dotfiles whether a program is installed before running other scripts (default check is `which <program_name>`).
 - **`postinstall` (`.src/postinstall.sh`):** Setup scripts to run after install (e.g. `postinstall.sh`, `postinstall.vmnet-sync.sh`, `postinstall.0-install-cli.sh`).
 - **`uninstall` (`.src/uninstall.sh`):** Uninstall scripts (e.g. `uninstall.vmnet-sync.sh`, `uninstall.private.<pkg>.sh`).
-- **`backup` (`.src/backup.sh`):** Custom backup scripts when backing up command output or non-file state (e.g. `backup.extensions.sh`).
+- **`backup` (`.src/backup.sh`):** Backs up and restores targets declared by `files_link`, `files_copy`, and `files_modify` via `.src/backup.sh create <program>` (or shorthand `.src/backup.sh <program>`) and `.src/backup.sh restore <program>`. Under `create`, also runs any custom `backup*.sh` scripts (e.g. `backup.extensions.sh`) for command output or non-file state.
 - **`about` (`.src/about.sh`):** Homepage/reference openers or docs (e.g. `about.sh`).
 
 ## Declarative file scripts (`.src/files_*.sh` and `dotfiles <script> --run`)
@@ -45,6 +45,12 @@ Discovered via `.src/lib/infra/_find_action_scripts.sh` (`*.sh` only, matching t
 ## `files` folder
 
 All files that will be linked, copied, modified, or used by scripts live inside `files/` (including gitignored `*.private` files).
+
+## `backup` folder
+
+`.src/files_link.sh`, `.src/files_copy.sh`, `.src/files_modify.sh`, and `.src/backup.sh` store a single latest backup per target by mirroring its full absolute path (without the leading `/`) under `<program>/backup/<abs-path-without-leading-slash>` (e.g. `programs/dia/backup/Users/.../Preferences`, `system_settings/backup/etc/pam.d/sudo_local`). `backup/` directories are gitignored via the root `.gitignore`.
+
+For `files_modify` targets, `<file>` stores the full-file backup and `<file>.<prop>` stores the property-level backup (a 0-byte empty file when the key did not exist prior to modification, signaling key deletion on restore). Backups are kept after running `.src/backup.sh restore <program>`.
 
 ## `.shell_env` and `.terminal_env` files
 

@@ -41,11 +41,10 @@ while IFS= read -r _copy_script_path <&9; do
 
 		if [ -r "$_target_file_path" ] || [ -L "$_target_file_path" ]; then
 			if _confirm "File $(_style "$_target_file_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-				_backup_dir="$_program_path/backup"
-				_backup_file_path="$_backup_dir/$_target_file_name"
+				_backup_file_path="$(_backup_path "$_program_path" "$_target_file_path")"
 
-				mkdir -p "$_backup_dir"
-				if cp "$_target_file_path" "$_backup_file_path"; then
+				mkdir -p "$(dirname "$_backup_file_path")"
+				if cp -f "$_target_file_path" "$_backup_file_path"; then
 					:
 				else
 					printf 'Backup failed. Aborting copy overwrite %s\n\n' "$(_style "$_target_file_path" fg_underline)"
@@ -61,6 +60,7 @@ while IFS= read -r _copy_script_path <&9; do
 			"Copying: $_src_file_path" \
 			"To:      $_target_file_path"
 
+		mkdir -p "$(dirname "$_target_file_path")"
 		if cat "$_src_file_path" > "$_target_file_path"; then
 			printf 'Success copying: %s\n\n' "$(_style "$_target_file_name" fg_underline)"
 		else

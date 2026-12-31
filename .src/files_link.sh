@@ -66,13 +66,11 @@ while IFS= read -r _program_path <&8; do
                     _src_rel="${_file_link_line%% -> *}"
                     _link_path="${_file_link_line#* -> }"
                     _link_name="$(basename "$_link_path")"
-                    _backup_rel="$_src_rel"
                     ;;
                 *)
                     _link_path="$_file_link_line"
                     _link_name="$(basename "$_link_path")"
                     _src_rel="$_link_name"
-                    _backup_rel="$_link_name"
                     ;;
             esac
             _src_file_path="$_program_path/files/$_src_rel"
@@ -97,11 +95,10 @@ while IFS= read -r _program_path <&8; do
             _backup_file_path=""
             if [ -r "$_link_path" ] || [ -L "$_link_path" ]; then
                 if _confirm "File $(_style "$_link_name" fg_underline) already exists. Back it up and overwrite it?" "n"; then
-                    _backup_dir="$_program_path/backup"
-                    _backup_file_path="$_backup_dir/$_backup_rel"
+                    _backup_file_path="$(_backup_path "$_program_path" "$_link_path")"
                     
                     mkdir -p "$(dirname "$_backup_file_path")"
-                    if mv "$_link_path" "$_backup_file_path"; then
+                    if mv -f "$_link_path" "$_backup_file_path"; then
                         :
                     else
                         printf "Backup failed. Aborting link overwrite %s\n\n" "$(_style "$_link_path" fg_underline)"
