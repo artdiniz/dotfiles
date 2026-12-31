@@ -26,17 +26,15 @@ let statusCode = 0
 switch(operationName) {
     case "read":
         statusCode = readJSONPrimitiveValue(options, ...arguments.slice(optionsIdx))
-        process.exit(statusCode)
-    ;
+        break
     case "read-parsed":
         statusCode = readJSONParsedValue(options, ...arguments.slice(optionsIdx))
-        process.exit(statusCode)
-    ;
+        break
     case "write":
         statusCode = writeJSONValue(options, ...arguments.slice(optionsIdx))
-        process.exit(statusCode)
-    ;
+        break
 }
+process.exitCode = statusCode
 
 
 function readJSONPrimitiveValue(options, jsonString = "", propPath = "") {
